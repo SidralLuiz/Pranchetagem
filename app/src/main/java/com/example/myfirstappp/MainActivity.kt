@@ -15,6 +15,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.myfirstappp.ui.screens.AuthScreen
 import com.example.myfirstappp.ui.screens.HomeScreen
 import com.example.myfirstappp.ui.screens.MatchScreen
 import com.example.myfirstappp.ui.screens.SummaryScreen
@@ -53,7 +54,15 @@ fun SportsApp(viewModel: MatchViewModel) {
                 onNavigateToMatchSummary = { matchId -> 
                     val encryptedId = CryptoUtil.encrypt(matchId)
                     navController.navigate("summary/$encryptedId") 
-                }
+                },
+                onNavigateToAuth = { navController.navigate("auth") }
+            )
+        }
+        composable("auth") {
+            AuthScreen(
+                viewModel = viewModel,
+                onAuthSuccess = { navController.popBackStack("home", inclusive = false) },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         composable("match") {

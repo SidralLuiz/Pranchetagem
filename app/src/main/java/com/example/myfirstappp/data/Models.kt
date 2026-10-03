@@ -78,5 +78,6 @@ data class Match(
     val events: MutableList<MatchEvent> = mutableListOf(),
     var isFinished: Boolean = false,
     val date: Long = System.currentTimeMillis(),
-    val sport: Sport = Sport.FOOTBALL
+    val sport: Sport = Sport.FOOTBALL,
+    val userId: String? = null
 )

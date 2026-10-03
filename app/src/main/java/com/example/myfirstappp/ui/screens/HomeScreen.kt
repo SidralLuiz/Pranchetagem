@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.myfirstappp.data.Match
-import com.example.myfirstappp.data.Player
 import com.example.myfirstappp.data.Sport
 import com.example.myfirstappp.util.LineupParser
 import com.example.myfirstappp.viewmodel.MatchViewModel
@@ -29,9 +30,16 @@ import java.util.*
 fun HomeScreen(
     viewModel: MatchViewModel,
     onNavigateToNewMatch: () -> Unit,
-    onNavigateToMatchSummary: (String) -> Unit
+    onNavigateToMatchSummary: (String) -> Unit,
+    onNavigateToAuth: () -> Unit
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        viewModel.initSession(context)
+    }
+
     val pastMatches by viewModel.pastMatches.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     var showNewMatchDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -41,7 +49,36 @@ fun HomeScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+                ),
+                actions = {
+                    if (currentUser != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = "Usuário",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = currentUser?.email ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = { viewModel.logout() }) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Sair")
+                        }
+                    } else {
+                        TextButton(onClick = onNavigateToAuth) {
+                            Text("Entrar", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -84,7 +121,6 @@ fun HomeScreen(
         var rawTextAway by remember { mutableStateOf("") }
         var activeTab by remember { mutableStateOf(0) } // 0 = Config, 1 = Casa, 2 = Visitante
 
-        val context = LocalContext.current
         val coroutineScope = rememberCoroutineScope()
         var importingForHome by remember { mutableStateOf(true) }
 
