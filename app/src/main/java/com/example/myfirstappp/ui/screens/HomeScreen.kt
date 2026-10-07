@@ -8,8 +8,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Sports
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +34,8 @@ fun HomeScreen(
     viewModel: MatchViewModel,
     onNavigateToNewMatch: () -> Unit,
     onNavigateToMatchSummary: (String) -> Unit,
-    onNavigateToAuth: () -> Unit
+    onNavigateToAuth: () -> Unit,
+    onNavigateToTacticalBoard: () -> Unit
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -80,6 +84,28 @@ fun HomeScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = true,
+                    onClick = { /* Já na aba Partidas */ },
+                    icon = { Icon(Icons.Default.Sports, contentDescription = "Partidas") },
+                    label = { Text("Partidas") }
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onNavigateToTacticalBoard,
+                    icon = { Icon(Icons.Default.Edit, contentDescription = "Lousa Tática") },
+                    label = { Text("Lousa Tática") }
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onNavigateToAuth,
+                    icon = { Icon(Icons.Default.AccountCircle, contentDescription = "Perfil / Login") },
+                    label = { Text(if (currentUser != null) "Perfil" else "Entrar") }
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(

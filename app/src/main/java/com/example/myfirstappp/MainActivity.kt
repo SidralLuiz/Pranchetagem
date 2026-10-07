@@ -19,6 +19,7 @@ import com.example.myfirstappp.ui.screens.AuthScreen
 import com.example.myfirstappp.ui.screens.HomeScreen
 import com.example.myfirstappp.ui.screens.MatchScreen
 import com.example.myfirstappp.ui.screens.SummaryScreen
+import com.example.myfirstappp.ui.screens.TacticalBoardScreen
 import com.example.myfirstappp.ui.theme.MyfirstApppTheme
 import com.example.myfirstappp.util.CryptoUtil
 import com.example.myfirstappp.viewmodel.MatchViewModel
@@ -55,7 +56,13 @@ fun SportsApp(viewModel: MatchViewModel) {
                     val encryptedId = CryptoUtil.encrypt(matchId)
                     navController.navigate("summary/$encryptedId") 
                 },
-                onNavigateToAuth = { navController.navigate("auth") }
+                onNavigateToAuth = { navController.navigate("auth") },
+                onNavigateToTacticalBoard = { navController.navigate("tactical_board") }
+            )
+        }
+        composable("tactical_board") {
+            TacticalBoardScreen(
+                viewModel = viewModel
             )
         }
         composable("auth") {

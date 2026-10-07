@@ -591,8 +591,16 @@ fun PlayerNode(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(teamColor)
-                .border(2.dp, Color.Black.copy(alpha = 0.3f), CircleShape)
+                .background(if (player.hasRedCard) Color(0xFFD32F2F) else teamColor)
+                .border(
+                    width = if (player.hasYellowCard || player.hasRedCard) 3.dp else 2.dp,
+                    color = when {
+                        player.hasRedCard -> Color.Red
+                        player.hasYellowCard -> Color(0xFFFFD700)
+                        else -> Color.Black.copy(alpha = 0.3f)
+                    },
+                    shape = CircleShape
+                )
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
@@ -612,17 +620,30 @@ fun PlayerNode(
             ?.replaceFirstChar { it.uppercase() }
             ?: player.name
 
-        val displayName = if (player.notifications.isNotEmpty()) "${player.notifications} $firstName" else firstName
-        Text(
-            text = displayName,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), MaterialTheme.shapes.extraSmall)
                 .padding(horizontal = 4.dp, vertical = 2.dp)
-        )
+        ) {
+            AnimatedVisibility(
+                visible = player.notifications.isNotEmpty(),
+                enter = scaleIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            ) {
+                Text(
+                    text = player.notifications,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(end = 2.dp)
+                )
+            }
+            Text(
+                text = firstName,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
     }
 }
 

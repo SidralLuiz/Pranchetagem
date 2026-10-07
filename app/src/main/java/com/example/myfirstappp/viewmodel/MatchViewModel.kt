@@ -24,7 +24,6 @@ class MatchViewModel : ViewModel() {
     private val _currentUser = MutableStateFlow<UserSession?>(null)
     val currentUser: StateFlow<UserSession?> = _currentUser.asStateFlow()
 
-    // Banco de dados em memória temporário
     private val _pastMatches = MutableStateFlow<List<Match>>(emptyList())
     val pastMatches: StateFlow<List<Match>> = _pastMatches.asStateFlow()
 
@@ -136,14 +135,16 @@ class MatchViewModel : ViewModel() {
         }
         
         val newPlayer = oldPlayer.copy()
+        var newHomeScore = match.homeScore
+        var newAwayScore = match.awayScore
 
         when (event) {
             is MatchEvent.Goal -> {
                 newPlayer.notifications = "⚽ " + newPlayer.notifications
                 if (match.homeTeam.id == event.teamId) {
-                    match.homeScore++
+                    newHomeScore++
                 } else {
-                    match.awayScore++
+                    newAwayScore++
                 }
             }
             is MatchEvent.YellowCard -> {
@@ -162,15 +163,26 @@ class MatchViewModel : ViewModel() {
             }
         }
 
-        val team = if (match.homeTeam.id == (event as? MatchEvent.Goal)?.teamId || match.homeTeam.players.any { it.id == newPlayer.id }) match.homeTeam else match.awayTeam
-        val updatedPlayers = team.players.map { if (it.id == newPlayer.id) newPlayer else it }
-        if (team.id == match.homeTeam.id) {
-            match.homeTeam.players.clear()
-            match.homeTeam.players.addAll(updatedPlayers)
-        } else {
-            match.awayTeam.players.clear()
-            match.awayTeam.players.addAll(updatedPlayers)
-        }
+        val isHome = match.homeTeam.id == (event as? MatchEvent.Goal)?.teamId || match.homeTeam.players.any { it.id == newPlayer.id }
+
+        val newHomePlayers = match.homeTeam.players.map { p ->
+            when {
+                p.id == newPlayer.id -> newPlayer
+                event is MatchEvent.Substitution && p.id == event.playerIn.id -> p.copy(isSubstitute = false)
+                else -> p.copy()
+            }
+        }.toMutableList()
+
+        val newAwayPlayers = match.awayTeam.players.map { p ->
+            when {
+                p.id == newPlayer.id -> newPlayer
+                event is MatchEvent.Substitution && p.id == event.playerIn.id -> p.copy(isSubstitute = false)
+                else -> p.copy()
+            }
+        }.toMutableList()
+
+        val newHomeTeam = match.homeTeam.copy(players = newHomePlayers)
+        val newAwayTeam = match.awayTeam.copy(players = newAwayPlayers)
 
         val updatedEvent = when (event) {
             is MatchEvent.Goal -> event.copy(player = newPlayer)
@@ -181,56 +193,60 @@ class MatchViewModel : ViewModel() {
             is MatchEvent.Substitution -> event.copy(playerOut = newPlayer)
         }
 
-        match.events.add(updatedEvent)
-        _currentMatch.update { it?.copy(events = it.events) }
+        val newEvents = (match.events + updatedEvent).toMutableList()
+
+        val updatedMatch = match.copy(
+            homeScore = newHomeScore,
+            awayScore = newAwayScore,
+            homeTeam = newHomeTeam,
+            awayTeam = newAwayTeam,
+            events = newEvents
+        )
+
+        _currentMatch.value = updatedMatch
 
         viewModelScope.launch {
-            SupabaseRepository.saveMatchToCloud(match, _currentUser.value?.accessToken)
+            SupabaseRepository.saveMatchToCloud(updatedMatch, _currentUser.value?.accessToken)
         }
     }
 
     fun finishMatch() {
         val match = _currentMatch.value ?: return
-        match.isFinished = true
-        _pastMatches.update { currentList -> currentList + match }
-        
+        val finishedMatch = match.copy(isFinished = true)
+        _pastMatches.update { currentList -> currentList + finishedMatch }
+        _currentMatch.value = finishedMatch
+
         viewModelScope.launch {
-            SupabaseRepository.saveMatchToCloud(match, _currentUser.value?.accessToken)
+            SupabaseRepository.saveMatchToCloud(finishedMatch, _currentUser.value?.accessToken)
         }
     }
 
     fun updateTeam(teamId: String, newName: String, newColor: Long, newFormation: String, newLogo: String = "🛡️") {
         val match = _currentMatch.value ?: return
-        if (match.homeTeam.id == teamId) {
-            match.homeTeam.name = newName
-            match.homeTeam.color = newColor
-            match.homeTeam.formation = newFormation
-            match.homeTeam.logo = newLogo
-        } else if (match.awayTeam.id == teamId) {
-            match.awayTeam.name = newName
-            match.awayTeam.color = newColor
-            match.awayTeam.formation = newFormation
-            match.awayTeam.logo = newLogo
-        }
-        _currentMatch.update { it?.copy() }
+        val newHomeTeam = if (match.homeTeam.id == teamId) {
+            match.homeTeam.copy(name = newName, color = newColor, formation = newFormation, logo = newLogo)
+        } else match.homeTeam
+
+        val newAwayTeam = if (match.awayTeam.id == teamId) {
+            match.awayTeam.copy(name = newName, color = newColor, formation = newFormation, logo = newLogo)
+        } else match.awayTeam
+
+        _currentMatch.value = match.copy(homeTeam = newHomeTeam, awayTeam = newAwayTeam)
     }
 
     fun updatePlayer(player: Player, newName: String, newNumber: Int) {
         val match = _currentMatch.value ?: return
-        
-        val team = if (match.homeTeam.players.any { it.id == player.id }) match.homeTeam else match.awayTeam
-        val updatedPlayers = team.players.map { 
-            if (it.id == player.id) it.copy(name = newName, number = newNumber) else it 
-        }
-        
-        if (team.id == match.homeTeam.id) {
-            match.homeTeam.players.clear()
-            match.homeTeam.players.addAll(updatedPlayers)
-        } else {
-            match.awayTeam.players.clear()
-            match.awayTeam.players.addAll(updatedPlayers)
-        }
-        
-        _currentMatch.update { it?.copy() }
+        val newHomePlayers = match.homeTeam.players.map {
+            if (it.id == player.id) it.copy(name = newName, number = newNumber) else it.copy()
+        }.toMutableList()
+
+        val newAwayPlayers = match.awayTeam.players.map {
+            if (it.id == player.id) it.copy(name = newName, number = newNumber) else it.copy()
+        }.toMutableList()
+
+        val newHomeTeam = match.homeTeam.copy(players = newHomePlayers)
+        val newAwayTeam = match.awayTeam.copy(players = newAwayPlayers)
+
+        _currentMatch.value = match.copy(homeTeam = newHomeTeam, awayTeam = newAwayTeam)
     }
 }
