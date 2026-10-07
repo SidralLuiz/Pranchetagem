@@ -6,9 +6,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingFlat
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myfirstappp.data.Player
@@ -65,22 +71,27 @@ fun TacticalBoardScreen(
     var paths by remember { mutableStateOf(listOf<TacticalPath>()) }
     var currentPoints by remember { mutableStateOf(listOf<Offset>()) }
 
-    var homeFormation by remember { mutableStateOf("4-3-3") }
-    var awayFormation by remember { mutableStateOf("4-3-3") }
+    var homeFormation by remember { mutableStateOf(currentMatch?.homeTeam?.formation ?: "4-3-3") }
+    var awayFormation by remember { mutableStateOf(currentMatch?.awayTeam?.formation ?: "4-3-3") }
+
+    var selectedPieceForSub by remember { mutableStateOf<MovablePiece?>(null) }
+    var showFormationsDialog by remember { mutableStateOf(false) }
 
     // Inicializar peças dos jogadores
-    var pieces by remember(selectedSport, homeFormation, awayFormation) {
+    var pieces by remember(selectedSport) {
         val startersCount = if (selectedSport == Sport.FOOTBALL) 11 else 5
         val list = mutableListOf<MovablePiece>()
 
         // Time Visitante (Topo)
+        val awayStarters = currentMatch?.awayTeam?.starters ?: emptyList()
         for (i in 0 until startersCount) {
+            val player = awayStarters.getOrNull(i)
             val pos = getFormationPosition(i, isHome = false, formation = awayFormation, sport = selectedSport)
             list.add(
                 MovablePiece(
-                    id = "away_$i",
-                    name = "V${i + 1}",
-                    number = i + 1,
+                    id = player?.id ?: "away_$i",
+                    name = player?.name ?: "V${i + 1}",
+                    number = player?.number ?: (i + 1),
                     isHome = false,
                     xPercent = pos.first,
                     yPercent = pos.second
@@ -89,13 +100,15 @@ fun TacticalBoardScreen(
         }
 
         // Time da Casa (Baixo)
+        val homeStarters = currentMatch?.homeTeam?.starters ?: emptyList()
         for (i in 0 until startersCount) {
+            val player = homeStarters.getOrNull(i)
             val pos = getFormationPosition(i, isHome = true, formation = homeFormation, sport = selectedSport)
             list.add(
                 MovablePiece(
-                    id = "home_$i",
-                    name = "C${i + 1}",
-                    number = i + 1,
+                    id = player?.id ?: "home_$i",
+                    name = player?.name ?: "C${i + 1}",
+                    number = player?.number ?: (i + 1),
                     isHome = true,
                     xPercent = pos.first,
                     yPercent = pos.second
@@ -104,6 +117,22 @@ fun TacticalBoardScreen(
         }
 
         mutableStateOf(list)
+    }
+
+    val currentPieces by rememberUpdatedState(pieces)
+
+    fun applyFormation(isHome: Boolean, newFormation: String) {
+        val startersCount = if (selectedSport == Sport.FOOTBALL) 11 else 5
+        pieces = pieces.mapIndexed { index, piece ->
+            if (piece.isHome == isHome) {
+                val teamIndex = if (isHome) {
+                    val homeOffset = pieces.indexOfFirst { it.isHome }
+                    if (homeOffset >= 0) index - homeOffset else 0
+                } else index
+                val pos = getFormationPosition(teamIndex.coerceIn(0, startersCount - 1), isHome = isHome, formation = newFormation, sport = selectedSport)
+                piece.copy(xPercent = pos.first, yPercent = pos.second)
+            } else piece
+        }.toMutableList()
     }
 
     val pitchColor = when (selectedSport) {
@@ -121,24 +150,34 @@ fun TacticalBoardScreen(
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
                 actions = {
+                    // Botão Desfazer (Undo)
+                    IconButton(
+                        onClick = { if (paths.isNotEmpty()) paths = paths.dropLast(1) },
+                        enabled = paths.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = "Desfazer Desenho",
+                            tint = if (paths.isNotEmpty()) MaterialTheme.colorScheme.primary else Color.Gray
+                        )
+                    }
+
+                    // Botão Mudar Formações Táticas
+                    IconButton(onClick = { showFormationsDialog = true }) {
+                        Icon(Icons.Default.GridOn, contentDescription = "Formação Tática")
+                    }
+
+                    // Botão Limpar Desenhos
                     IconButton(onClick = { paths = emptyList() }) {
                         Icon(Icons.Default.Delete, contentDescription = "Limpar Desenhos", tint = MaterialTheme.colorScheme.error)
                     }
+
+                    // Botão Resetar Posições
                     IconButton(onClick = {
-                        // Resetar posições
-                        val startersCount = if (selectedSport == Sport.FOOTBALL) 11 else 5
-                        val newList = mutableListOf<MovablePiece>()
-                        for (i in 0 until startersCount) {
-                            val pos = getFormationPosition(i, isHome = false, formation = awayFormation, sport = selectedSport)
-                            newList.add(MovablePiece("away_$i", "V${i + 1}", i + 1, false, pos.first, pos.second))
-                        }
-                        for (i in 0 until startersCount) {
-                            val pos = getFormationPosition(i, isHome = true, formation = homeFormation, sport = selectedSport)
-                            newList.add(MovablePiece("home_$i", "C${i + 1}", i + 1, true, pos.first, pos.second))
-                        }
-                        pieces = newList
+                        applyFormation(isHome = true, homeFormation)
+                        applyFormation(isHome = false, awayFormation)
                     }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Resetar Formação")
+                        Icon(Icons.Default.Refresh, contentDescription = "Resetar Posições")
                     }
                 }
             )
@@ -182,14 +221,14 @@ fun TacticalBoardScreen(
                             onClick = { activeTool = BoardTool.ARROW },
                             colors = if (activeTool == BoardTool.ARROW) IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else IconButtonDefaults.iconButtonColors()
                         ) {
-                            Icon(Icons.Default.TrendingFlat, contentDescription = "Seta Tática")
+                            Icon(Icons.AutoMirrored.Filled.TrendingFlat, contentDescription = "Seta Tática")
                         }
 
                         IconButton(
                             onClick = { activeTool = BoardTool.LINE },
                             colors = if (activeTool == BoardTool.LINE) IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else IconButtonDefaults.iconButtonColors()
                         ) {
-                            Icon(Icons.Default.ShowChart, contentDescription = "Linha")
+                            Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = "Linha")
                         }
 
                         IconButton(
@@ -257,7 +296,7 @@ fun TacticalBoardScreen(
                                     onDragStart = { offset ->
                                         currentPoints = listOf(offset)
                                     },
-                                    onDrag = { change, dragAmount ->
+                                    onDrag = { change, _ ->
                                         change.consume()
                                         currentPoints = currentPoints + change.position
                                     },
@@ -291,12 +330,10 @@ fun TacticalBoardScreen(
 
                     // Desenho de Linhas e Caminhos na Lousa
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        // Traços Salvos
                         paths.forEach { pathData ->
                             drawTacticalPath(pathData)
                         }
 
-                        // Traço em Andamento
                         if (currentPoints.isNotEmpty()) {
                             if (activeTool == BoardTool.ERASER) {
                                 currentPoints.forEach { point ->
@@ -316,27 +353,38 @@ fun TacticalBoardScreen(
                         }
                     }
 
-                    // Rendenderizar Peças dos Jogadores (Móveis)
+                    // Renderizar Peças dos Jogadores (Móveis)
                     pieces.forEachIndexed { index, piece ->
                         val teamColor = if (piece.isHome) Color(0xFF0A84FF) else Color(0xFFFF453A)
 
                         Box(
                             modifier = Modifier
-                                .centerAt(xPx = wPx * piece.xPercent, yPx = hPx * piece.yPercent)
+                                .offset {
+                                    IntOffset(
+                                        x = (wPx * piece.xPercent - 18.dp.toPx()).toInt(),
+                                        y = (hPx * piece.yPercent - 18.dp.toPx()).toInt()
+                                    )
+                                }
                                 .size(36.dp)
                                 .clip(CircleShape)
                                 .background(teamColor)
                                 .border(2.dp, Color.White, CircleShape)
-                                .pointerInput(activeTool) {
+                                .clickable {
+                                    if (activeTool == BoardTool.MOVE_PIECES) {
+                                        selectedPieceForSub = piece
+                                    }
+                                }
+                                .pointerInput(activeTool, index) {
                                     if (activeTool == BoardTool.MOVE_PIECES) {
                                         detectDragGestures { change, dragAmount ->
                                             change.consume()
-                                            val newX = (piece.xPercent * wPx + dragAmount.x).coerceIn(10f, wPx - 10f) / wPx
-                                            val newY = (piece.yPercent * hPx + dragAmount.y).coerceIn(10f, hPx - 10f) / hPx
+                                            val p = currentPieces.getOrNull(index) ?: return@detectDragGestures
+                                            val newX = (p.xPercent + dragAmount.x / wPx).coerceIn(0.02f, 0.98f)
+                                            val newY = (p.yPercent + dragAmount.y / hPx).coerceIn(0.02f, 0.98f)
 
-                                            pieces = pieces.mapIndexed { i, p ->
-                                                if (i == index) p.copy(xPercent = newX, yPercent = newY) else p
-                                            }
+                                            pieces = currentPieces.mapIndexed { i, item ->
+                                                if (i == index) item.copy(xPercent = newX, yPercent = newY) else item
+                                            }.toMutableList()
                                         }
                                     }
                                 },
@@ -355,6 +403,125 @@ fun TacticalBoardScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
         }
+    }
+
+    // Modal para Mudar Formação Tática
+    if (showFormationsDialog) {
+        AlertDialog(
+            onDismissRequest = { showFormationsDialog = false },
+            title = { Text("Mudar Formação Tática") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Formação Time da Casa:", fontWeight = FontWeight.Bold)
+                    val formations = if (selectedSport == Sport.FOOTBALL) listOf("4-3-3", "4-4-2", "3-5-2") else listOf("1-2-1", "Padrão")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        formations.forEach { form ->
+                            FilterChip(
+                                selected = homeFormation == form,
+                                onClick = {
+                                    homeFormation = form
+                                    applyFormation(isHome = true, form)
+                                },
+                                label = { Text(form) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text("Formação Time Visitante:", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        formations.forEach { form ->
+                            FilterChip(
+                                selected = awayFormation == form,
+                                onClick = {
+                                    awayFormation = form
+                                    applyFormation(isHome = false, form)
+                                },
+                                label = { Text(form) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFormationsDialog = false }) {
+                    Text("Concluído")
+                }
+            }
+        )
+    }
+
+    // Modal para Substituir ou Editar Jogador na Lousa
+    if (selectedPieceForSub != null) {
+        val piece = selectedPieceForSub!!
+        val team = if (piece.isHome) currentMatch?.homeTeam else currentMatch?.awayTeam
+        var newNumber by remember { mutableStateOf(piece.number.toString()) }
+        var newName by remember { mutableStateOf(piece.name) }
+
+        AlertDialog(
+            onDismissRequest = { selectedPieceForSub = null },
+            title = { Text("Opções do Jogador #${piece.number}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Editar Dados da Peça:", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = newNumber,
+                        onValueChange = { newNumber = it },
+                        label = { Text("Número do Jogador") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Nome do Jogador") },
+                        singleLine = true
+                    )
+
+                    if (team != null && team.substitutes.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Substituir por um reserva do banco:", fontWeight = FontWeight.Bold)
+                        LazyColumn(modifier = Modifier.height(120.dp)) {
+                            items(team.substitutes) { sub ->
+                                OutlinedButton(
+                                    onClick = {
+                                        pieces = pieces.map { p ->
+                                            if (p.id == piece.id) {
+                                                p.copy(
+                                                    id = sub.id,
+                                                    number = sub.number,
+                                                    name = sub.name
+                                                )
+                                            } else p
+                                        }.toMutableList()
+                                        selectedPieceForSub = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                                ) {
+                                    Text("Entra: #${sub.number} - ${sub.name}")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val num = newNumber.toIntOrNull() ?: piece.number
+                    pieces = pieces.map { p ->
+                        if (p.id == piece.id) p.copy(number = num, name = newName) else p
+                    }.toMutableList()
+                    selectedPieceForSub = null
+                }) {
+                    Text("Salvar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedPieceForSub = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
 
@@ -380,7 +547,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTacticalPath(pa
         )
 
         if (pathData.isArrow) {
-            // Desenhar ponta de seta na extremidade final
             val angle = atan2((end.y - start.y).toDouble(), (end.x - start.x).toDouble())
             val arrowLength = 30f
             val arrowAngle = Math.toRadians(30.0)
@@ -398,7 +564,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTacticalPath(pa
             drawLine(color = pathData.color, start = end, end = arrowP2, strokeWidth = pathData.strokeWidth, cap = StrokeCap.Round)
         }
     } else {
-        // Lápis / Curva Livre
         val path = Path().apply {
             moveTo(pathData.points.first().x, pathData.points.first().y)
             for (i in 1 until pathData.points.size) {
