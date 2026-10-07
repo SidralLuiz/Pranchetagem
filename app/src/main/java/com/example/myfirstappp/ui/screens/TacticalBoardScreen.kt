@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingFlat
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.myfirstappp.data.Player
 import com.example.myfirstappp.data.Sport
 import com.example.myfirstappp.viewmodel.MatchViewModel
 import kotlin.math.atan2
@@ -60,10 +60,15 @@ data class MovablePiece(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TacticalBoardScreen(
-    viewModel: MatchViewModel
+    viewModel: MatchViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToAuth: () -> Unit
 ) {
     val currentMatch by viewModel.currentMatch.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
+
     var selectedSport by remember { mutableStateOf(currentMatch?.sport ?: Sport.FOOTBALL) }
+    var matchModePlayers by remember { mutableStateOf(11) } // 3, 4, 5, 7, 11
 
     var activeTool by remember { mutableStateOf(BoardTool.MOVE_PIECES) }
     var activeColor by remember { mutableStateOf(Color(0xFFFFD700)) } // Amarelo Dourado Padrão
@@ -77,16 +82,16 @@ fun TacticalBoardScreen(
     var selectedPieceForSub by remember { mutableStateOf<MovablePiece?>(null) }
     var showFormationsDialog by remember { mutableStateOf(false) }
 
-    // Inicializar peças dos jogadores
-    var pieces by remember(selectedSport) {
-        val startersCount = if (selectedSport == Sport.FOOTBALL) 11 else 5
+    // Inicializar peças dos jogadores conforme o modo (3x3, 4x4, 5x5, 7x7, 11x11)
+    var pieces by remember(selectedSport, matchModePlayers) {
+        val startersCount = matchModePlayers
         val list = mutableListOf<MovablePiece>()
 
         // Time Visitante (Topo)
         val awayStarters = currentMatch?.awayTeam?.starters ?: emptyList()
         for (i in 0 until startersCount) {
             val player = awayStarters.getOrNull(i)
-            val pos = getFormationPosition(i, isHome = false, formation = awayFormation, sport = selectedSport)
+            val pos = getFormationPosition(i, isHome = false, formation = awayFormation, sport = selectedSport, totalPlayersCount = matchModePlayers)
             list.add(
                 MovablePiece(
                     id = player?.id ?: "away_$i",
@@ -103,7 +108,7 @@ fun TacticalBoardScreen(
         val homeStarters = currentMatch?.homeTeam?.starters ?: emptyList()
         for (i in 0 until startersCount) {
             val player = homeStarters.getOrNull(i)
-            val pos = getFormationPosition(i, isHome = true, formation = homeFormation, sport = selectedSport)
+            val pos = getFormationPosition(i, isHome = true, formation = homeFormation, sport = selectedSport, totalPlayersCount = matchModePlayers)
             list.add(
                 MovablePiece(
                     id = player?.id ?: "home_$i",
@@ -122,14 +127,14 @@ fun TacticalBoardScreen(
     val currentPieces by rememberUpdatedState(pieces)
 
     fun applyFormation(isHome: Boolean, newFormation: String) {
-        val startersCount = if (selectedSport == Sport.FOOTBALL) 11 else 5
+        val startersCount = matchModePlayers
         pieces = pieces.mapIndexed { index, piece ->
             if (piece.isHome == isHome) {
                 val teamIndex = if (isHome) {
                     val homeOffset = pieces.indexOfFirst { it.isHome }
                     if (homeOffset >= 0) index - homeOffset else 0
                 } else index
-                val pos = getFormationPosition(teamIndex.coerceIn(0, startersCount - 1), isHome = isHome, formation = newFormation, sport = selectedSport)
+                val pos = getFormationPosition(teamIndex.coerceIn(0, startersCount - 1), isHome = isHome, formation = newFormation, sport = selectedSport, totalPlayersCount = matchModePlayers)
                 piece.copy(xPercent = pos.first, yPercent = pos.second)
             } else piece
         }.toMutableList()
@@ -145,6 +150,11 @@ fun TacticalBoardScreen(
         topBar = {
             TopAppBar(
                 title = { Text("📋 Lousa Tática", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar para Início")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -162,7 +172,7 @@ fun TacticalBoardScreen(
                         )
                     }
 
-                    // Botão Mudar Formações Táticas
+                    // Botão Mudar Formações e Modos Táticos
                     IconButton(onClick = { showFormationsDialog = true }) {
                         Icon(Icons.Default.GridOn, contentDescription = "Formação Tática")
                     }
@@ -181,6 +191,28 @@ fun TacticalBoardScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onNavigateBack,
+                    icon = { Icon(Icons.Default.Sports, contentDescription = "Partidas") },
+                    label = { Text("Partidas") }
+                )
+                NavigationBarItem(
+                    selected = true,
+                    onClick = { /* Já na Lousa Tática */ },
+                    icon = { Icon(Icons.Default.Edit, contentDescription = "Lousa Tática") },
+                    label = { Text("Lousa Tática") }
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onNavigateToAuth,
+                    icon = { Icon(Icons.Default.AccountCircle, contentDescription = "Perfil / Login") },
+                    label = { Text(if (currentUser != null) "Perfil" else "Entrar") }
+                )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -405,41 +437,57 @@ fun TacticalBoardScreen(
         }
     }
 
-    // Modal para Mudar Formação Tática
+    // Modal para Configurar Modos (3x3, 4x4, 5x5, 7x7, 11x11) e Formações Táticas
     if (showFormationsDialog) {
         AlertDialog(
             onDismissRequest = { showFormationsDialog = false },
-            title = { Text("Mudar Formação Tática") },
+            title = { Text("Configurar Lousa Tática") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Formação Time da Casa:", fontWeight = FontWeight.Bold)
-                    val formations = if (selectedSport == Sport.FOOTBALL) listOf("4-3-3", "4-4-2", "3-5-2") else listOf("1-2-1", "Padrão")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        formations.forEach { form ->
+                    Text("Número de Jogadores por Time:", fontWeight = FontWeight.Bold)
+                    val modeOptions = listOf(3, 4, 5, 7, 11)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        modeOptions.forEach { count ->
                             FilterChip(
-                                selected = homeFormation == form,
-                                onClick = {
-                                    homeFormation = form
-                                    applyFormation(isHome = true, form)
-                                },
-                                label = { Text(form) }
+                                selected = matchModePlayers == count,
+                                onClick = { matchModePlayers = count },
+                                label = { Text("${count}x${count}") }
                             )
                         }
                     }
 
-                    HorizontalDivider()
+                    if (matchModePlayers == 11) {
+                        HorizontalDivider()
+                        Text("Formação Time da Casa (Baixo):", fontWeight = FontWeight.Bold)
+                        val formations11 = listOf("4-3-3", "4-2-3-1", "4-4-2", "3-4-2-1", "3-5-2")
+                        LazyColumn(modifier = Modifier.height(100.dp)) {
+                            items(formations11) { form ->
+                                FilterChip(
+                                    selected = homeFormation == form,
+                                    onClick = {
+                                        homeFormation = form
+                                        applyFormation(isHome = true, form)
+                                    },
+                                    label = { Text(form) },
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
+                        }
 
-                    Text("Formação Time Visitante:", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        formations.forEach { form ->
-                            FilterChip(
-                                selected = awayFormation == form,
-                                onClick = {
-                                    awayFormation = form
-                                    applyFormation(isHome = false, form)
-                                },
-                                label = { Text(form) }
-                            )
+                        HorizontalDivider()
+                        Text("Formação Time Visitante (Topo):", fontWeight = FontWeight.Bold)
+                        LazyColumn(modifier = Modifier.height(100.dp)) {
+                            items(formations11) { form ->
+                                FilterChip(
+                                    selected = awayFormation == form,
+                                    onClick = {
+                                        awayFormation = form
+                                        applyFormation(isHome = false, form)
+                                    },
+                                    label = { Text(form) },
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -423,9 +423,32 @@ fun SportsPitch(sport: Sport) {
 // Retorna (x, y) percentual baseado no índice num esquema e esporte
 // GARANTE QUE OS JOGADORES DO VISITANTE NUNCA ULTRAPASSEM Y = 0.45f
 // E OS DO TIME DA CASA NUNCA ULTRAPASSEM Y = 0.55f
-fun getFormationPosition(index: Int, isHome: Boolean, formation: String, sport: Sport): Pair<Float, Float> {
-    val pos = when (sport) {
-        Sport.FUTSAL -> when (index) {
+fun getFormationPosition(index: Int, isHome: Boolean, formation: String, sport: Sport, totalPlayersCount: Int = 11): Pair<Float, Float> {
+    val pos = when {
+        totalPlayersCount == 3 -> when (index) {
+            0 -> Pair(0.5f, 0.08f) // GK
+            1 -> Pair(0.30f, 0.32f) // Jogador 1
+            2 -> Pair(0.70f, 0.32f) // Jogador 2
+            else -> Pair(0.5f, 0.25f)
+        }
+        totalPlayersCount == 4 -> when (index) {
+            0 -> Pair(0.5f, 0.06f) // GK
+            1 -> Pair(0.25f, 0.24f) // Defesa Esq
+            2 -> Pair(0.75f, 0.24f) // Defesa Dir
+            3 -> Pair(0.50f, 0.40f) // Ataque
+            else -> Pair(0.5f, 0.25f)
+        }
+        totalPlayersCount == 7 -> when (index) {
+            0 -> Pair(0.5f, 0.05f) // GK
+            1 -> Pair(0.3f, 0.18f) // Defesa Esq
+            2 -> Pair(0.7f, 0.18f) // Defesa Dir
+            3 -> Pair(0.2f, 0.32f) // Meia Esq
+            4 -> Pair(0.5f, 0.30f) // Meia Centro
+            5 -> Pair(0.8f, 0.32f) // Meia Dir
+            6 -> Pair(0.5f, 0.44f) // Atacante
+            else -> Pair(0.5f, 0.25f)
+        }
+        sport == Sport.FUTSAL -> when (index) {
             0 -> Pair(0.5f, 0.04f) // Goleiro
             1 -> Pair(0.5f, 0.18f) // Fixo
             2 -> Pair(0.18f, 0.32f) // Ala Esq
@@ -433,15 +456,29 @@ fun getFormationPosition(index: Int, isHome: Boolean, formation: String, sport: 
             4 -> Pair(0.5f, 0.44f) // Pivô
             else -> Pair(0.5f, 0.25f)
         }
-        Sport.BASKETBALL -> when (index) {
-            0 -> Pair(0.5f, 0.08f) // Pivô (Perto da cesta)
+        sport == Sport.BASKETBALL -> when (index) {
+            0 -> Pair(0.5f, 0.08f) // Pivô
             1 -> Pair(0.28f, 0.22f) // PF
             2 -> Pair(0.72f, 0.22f) // SF
             3 -> Pair(0.20f, 0.42f) // SG
             4 -> Pair(0.80f, 0.42f) // PG
             else -> Pair(0.5f, 0.25f)
         }
-        Sport.FOOTBALL -> when (formation) {
+        else -> when (formation) {
+            "4-2-3-1" -> when (index) {
+                0 -> Pair(0.5f, 0.04f) // GK
+                1 -> Pair(0.15f, 0.16f) // LD
+                2 -> Pair(0.38f, 0.14f) // ZAG
+                3 -> Pair(0.62f, 0.14f) // ZAG
+                4 -> Pair(0.85f, 0.16f) // LE
+                5 -> Pair(0.35f, 0.26f) // VOL
+                6 -> Pair(0.65f, 0.26f) // VOL
+                7 -> Pair(0.20f, 0.36f) // MD
+                8 -> Pair(0.50f, 0.35f) // MC
+                9 -> Pair(0.80f, 0.36f) // ME
+                10 -> Pair(0.50f, 0.44f) // CA
+                else -> Pair(0f, 0f)
+            }
             "4-4-2" -> when (index) {
                 0 -> Pair(0.5f, 0.04f) // GK
                 1 -> Pair(0.15f, 0.18f) // LD
@@ -456,16 +493,30 @@ fun getFormationPosition(index: Int, isHome: Boolean, formation: String, sport: 
                 10 -> Pair(0.65f, 0.44f) // ATA
                 else -> Pair(0f, 0f)
             }
-            "3-5-2" -> when (index) {
+            "3-4-2-1", "3-4-3" -> when (index) {
+                0 -> Pair(0.5f, 0.04f) // GK
+                1 -> Pair(0.25f, 0.15f) // ZAG
+                2 -> Pair(0.50f, 0.13f) // ZAG
+                3 -> Pair(0.75f, 0.15f) // ZAG
+                4 -> Pair(0.12f, 0.28f) // ALA D
+                5 -> Pair(0.38f, 0.27f) // MC
+                6 -> Pair(0.62f, 0.27f) // MC
+                7 -> Pair(0.88f, 0.28f) // ALA E
+                8 -> Pair(0.28f, 0.38f) // MEIA/PONTA
+                9 -> Pair(0.72f, 0.38f) // MEIA/PONTA
+                10 -> Pair(0.50f, 0.44f) // CA
+                else -> Pair(0f, 0f)
+            }
+            "3-5-2", "5-3-2" -> when (index) {
                 0 -> Pair(0.5f, 0.04f) // GK
                 1 -> Pair(0.25f, 0.16f) // ZAG
-                2 -> Pair(0.5f, 0.14f) // ZAG
+                2 -> Pair(0.50f, 0.14f) // ZAG
                 3 -> Pair(0.75f, 0.16f) // ZAG
-                4 -> Pair(0.1f, 0.30f) // ALA D
-                5 -> Pair(0.3f, 0.28f) // VOL
-                6 -> Pair(0.5f, 0.32f) // MEIA
-                7 -> Pair(0.7f, 0.28f) // VOL
-                8 -> Pair(0.9f, 0.30f) // ALA E
+                4 -> Pair(0.10f, 0.30f) // ALA D
+                5 -> Pair(0.32f, 0.28f) // VOL
+                6 -> Pair(0.50f, 0.33f) // MEIA
+                7 -> Pair(0.68f, 0.28f) // VOL
+                8 -> Pair(0.90f, 0.30f) // ALA E
                 9 -> Pair(0.35f, 0.44f) // ATA
                 10 -> Pair(0.65f, 0.44f) // ATA
                 else -> Pair(0f, 0f)
@@ -480,13 +531,12 @@ fun getFormationPosition(index: Int, isHome: Boolean, formation: String, sport: 
                 6 -> Pair(0.5f, 0.28f)  // VOL
                 7 -> Pair(0.75f, 0.30f) // MC
                 8 -> Pair(0.2f, 0.44f)  // PE
-                9 -> Pair(0.5f, 0.45f)   // CA
+                9 -> Pair(0.5f, 0.45f)  // CA
                 10 -> Pair(0.8f, 0.44f) // PD
                 else -> Pair(0f, 0f)
             }
         }
     }
-    // Se for o time da casa, inverte o eixo Y para o meio de baixo (0.55f a 0.96f)
     return if (isHome) Pair(pos.first, 1f - pos.second) else pos
 }
 

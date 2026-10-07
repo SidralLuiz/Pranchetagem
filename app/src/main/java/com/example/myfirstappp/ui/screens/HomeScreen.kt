@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sports
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,8 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.myfirstappp.data.Match
 import com.example.myfirstappp.data.Sport
+import com.example.myfirstappp.data.remote.ApiFootballRepository
+import com.example.myfirstappp.data.remote.ApiTeamData
 import com.example.myfirstappp.util.LineupParser
 import com.example.myfirstappp.viewmodel.MatchViewModel
 import kotlinx.coroutines.launch
@@ -45,6 +49,7 @@ fun HomeScreen(
     val pastMatches by viewModel.pastMatches.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     var showNewMatchDialog by remember { mutableStateOf(false) }
+    var showApiFootballDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -232,7 +237,17 @@ fun HomeScreen(
                         }
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        Text("Importar Arquivo/Súmula (PDF, Foto, Doc):", fontWeight = FontWeight.Bold)
+                        Text("Importar Elenco / Escalação:", fontWeight = FontWeight.Bold)
+
+                        Button(
+                            onClick = { showApiFootballDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("🌐 Buscar na API-Football")
+                        }
 
                         OutlinedButton(
                             onClick = {
@@ -315,6 +330,157 @@ fun HomeScreen(
                 }
             }
         )
+
+        // Modal para Busca na API-Football
+        if (showApiFootballDialog) {
+            var apiKey by remember { mutableStateOf("") }
+            var searchQuery by remember { mutableStateOf("") }
+            var searchResults by remember { mutableStateOf<List<ApiTeamData>>(emptyList()) }
+            var isLoadingSearch by remember { mutableStateOf(false) }
+            var searchError by remember { mutableStateOf<String?>(null) }
+            var targetTeamHome by remember { mutableStateOf(true) }
+
+            val scope = rememberCoroutineScope()
+
+            AlertDialog(
+                onDismissRequest = { showApiFootballDialog = false },
+                title = { Text("🌐 API-Football - Elencos Oficiais") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = apiKey,
+                            onValueChange = { apiKey = it },
+                            label = { Text("Sua Chave API-Football (x-apisports-key)") },
+                            placeholder = { Text("Ex: 123456789abcdef...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Importar para:", fontWeight = FontWeight.Bold)
+                            FilterChip(
+                                selected = targetTeamHome,
+                                onClick = { targetTeamHome = true },
+                                label = { Text("Time Casa") }
+                            )
+                            FilterChip(
+                                selected = !targetTeamHome,
+                                onClick = { targetTeamHome = false },
+                                label = { Text("Visitante") }
+                            )
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Nome do Time") },
+                                placeholder = { Text("Ex: Flamengo, Real Madrid") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    if (apiKey.isBlank()) {
+                                        searchError = "Insira sua chave de API do API-Football."
+                                        return@Button
+                                    }
+                                    if (searchQuery.trim().length < 3) {
+                                        searchError = "Digite ao menos 3 letras para pesquisar."
+                                        return@Button
+                                    }
+
+                                    isLoadingSearch = true
+                                    searchError = null
+
+                                    scope.launch {
+                                        val result = ApiFootballRepository.searchTeams(searchQuery, apiKey)
+                                        result.fold(
+                                            onSuccess = { teams ->
+                                                isLoadingSearch = false
+                                                searchResults = teams
+                                                if (teams.isEmpty()) {
+                                                    searchError = "Nenhum time encontrado com esse nome."
+                                                }
+                                            },
+                                            onFailure = { err ->
+                                                isLoadingSearch = false
+                                                searchError = err.localizedMessage ?: "Erro na conexão."
+                                            }
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = "Buscar")
+                            }
+                        }
+
+                        if (isLoadingSearch) {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                        }
+
+                        if (searchError != null) {
+                            Text(text = searchError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        if (searchResults.isNotEmpty()) {
+                            Text("Selecione um clube dos resultados:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            LazyColumn(modifier = Modifier.height(150.dp)) {
+                                items(searchResults) { team ->
+                                    Card(
+                                        onClick = {
+                                            isLoadingSearch = true
+                                            scope.launch {
+                                                val squadResult = ApiFootballRepository.fetchTeamSquad(team.id, apiKey)
+                                                squadResult.fold(
+                                                    onSuccess = { players ->
+                                                        isLoadingSearch = false
+                                                        val formattedText = players.joinToString("\n") { p ->
+                                                            "${p.number} - ${p.name}"
+                                                        }
+                                                        if (targetTeamHome) {
+                                                            rawTextHome = formattedText
+                                                            activeTab = 1
+                                                        } else {
+                                                            rawTextAway = formattedText
+                                                            activeTab = 2
+                                                        }
+                                                        showApiFootballDialog = false
+                                                    },
+                                                    onFailure = { err ->
+                                                        isLoadingSearch = false
+                                                        searchError = err.localizedMessage ?: "Erro ao buscar elenco."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("⚽", fontSize = 18.sp)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(team.name, fontWeight = FontWeight.Bold)
+                                                if (team.country != null) {
+                                                    Text(team.country, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showApiFootballDialog = false }) {
+                        Text("Fechar")
+                    }
+                }
+            )
+        }
     }
 }
 

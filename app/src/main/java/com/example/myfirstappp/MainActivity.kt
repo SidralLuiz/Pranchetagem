@@ -62,7 +62,9 @@ fun SportsApp(viewModel: MatchViewModel) {
         }
         composable("tactical_board") {
             TacticalBoardScreen(
-                viewModel = viewModel
+                viewModel = viewModel,
+                onNavigateBack = { navController.popBackStack("home", inclusive = false) },
+                onNavigateToAuth = { navController.navigate("auth") }
             )
         }
         composable("auth") {
