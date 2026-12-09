@@ -1,0 +1,2 @@
+[functions.live-match-share]
+verify_jwt = false
