@@ -1,6 +1,9 @@
 {
   "name": "pranchetagem",
   "compatibility_date": "2026-12-09",
+  "build": {
+    "command": "npm ci --prefix web && npm run build --prefix web"
+  },
   "assets": {
     "directory": "./web/dist/",
     "not_found_handling": "single-page-application"

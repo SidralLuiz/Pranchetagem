@@ -12,8 +12,12 @@ estáticos e configura fallback de SPA para o `index.html`.
 No Cloudflare Workers Builds, conecte o repositório e use:
 
 - **Root directory:** `/` (raiz do repositório)
-- **Build command:** `npm ci --prefix web && npm run build --prefix web`
+- **Build command:** deixe vazio; o `wrangler.jsonc` executa a instalação e o build durante o deploy
 - **Deploy command:** `npx wrangler deploy`
+
+O comando de build está no `wrangler.jsonc` para que `wrangler deploy` gere
+`web/dist/` antes de publicar os assets. Não configure um segundo build command
+no painel, para evitar compilar o projeto duas vezes.
 
 Configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis de
 ambiente do build caso vá usar recursos que dependem do Supabase. São variáveis
