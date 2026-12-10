@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Clock3, Copy, Flag, Goal,
-  Plus, RotateCcw, Share2, Shield, Wifi, WifiOff, X,
+  ArrowLeft, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3, Copy,
+  Flag, Goal, Home as HomeIcon, LockKeyhole, Plus, RotateCcw, Share2, Shield,
+  Sparkles, UserRound, Wifi, WifiOff, X,
 } from 'lucide-react'
 import { database, pendingEventKey, recoverInterruptedEvent } from './db'
 import {
@@ -14,7 +15,8 @@ import { RosterImportDialog } from './RosterImportDialog'
 import type { ImportedPlayer } from './rosterImport'
 import { joinMatchShare, startMatchShare, type ShareStatus } from './sharing'
 
-type View = 'home' | 'create' | 'match' | 'summary' | 'watch'
+type View = 'home' | 'create' | 'match' | 'summary' | 'watch' | 'profile'
+type NavigationSection = 'matches' | 'board' | 'scenarios' | 'profile'
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
 type Draft = { name: string; color: string; formation: string; logo: string }
 type DraftSide = 'home' | 'away'
@@ -53,6 +55,9 @@ function App() {
   const [watchId, setWatchId] = useState(() => new URLSearchParams(location.hash.slice(1)).get('watch'))
   const [watchMatch, setWatchMatch] = useState<Match | null>(null)
   const [watchStatus, setWatchStatus] = useState<ShareStatus | 'idle'>('idle')
+  const [profileName, setProfileName] = useState(() => localStorage.getItem('pranchetagem-profile-name') ?? '')
+  const [profileNameDraft, setProfileNameDraft] = useState(profileName)
+  const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
   const hostShare = useRef<Awaited<ReturnType<typeof startMatchShare>> | null>(null)
 
   useEffect(() => {
@@ -300,6 +305,38 @@ function App() {
     setView('create')
   }
 
+  const navigate = (section: NavigationSection) => {
+    if (section === 'matches') {
+      setView('home')
+      return
+    }
+    if (section === 'board') {
+      const activeMatch = match?.status === 'live' ? match : matches.find((item) => item.status === 'live')
+      if (activeMatch) {
+        setMatch(activeMatch)
+        setView('match')
+      } else {
+        newMatch()
+      }
+      return
+    }
+    if (section === 'scenarios') {
+      setProDialogFeature('Cenários táticos')
+      return
+    }
+    setProfileNameDraft(profileName)
+    setView('profile')
+  }
+
+  const saveProfile = (event: FormEvent) => {
+    event.preventDefault()
+    const updatedName = profileNameDraft.trim()
+    localStorage.setItem('pranchetagem-profile-name', updatedName)
+    setProfileName(updatedName)
+    setProfileNameDraft(updatedName)
+    setToast('Perfil atualizado.')
+  }
+
   const updatePlayerPosition = (teamId: string, playerId: string, x: number, y: number) => {
     if (!match) return
     const updated: Match = {
@@ -364,7 +401,7 @@ function App() {
     }) as Match['teams']
     setRosterImportOpen(false)
     void persistMatch({ ...match, teams, updatedAt: new Date().toISOString() })
-    setToast('Elenco atualizado neste aparelho.')
+    setToast('Elenco atualizado.')
   }
 
   const leaveWatch = () => {
@@ -377,23 +414,28 @@ function App() {
 
   if (loading) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Preparando a prancheta</span></div>
 
+  const activeSection: NavigationSection = view === 'profile' ? 'profile' : view === 'match' ? 'board' : 'matches'
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <button className="brand" onClick={() => { if (hostShare.current) stopSharing(); setView('home') }} aria-label="Início"><span className="brand-mark">P.</span><span>PRANCHETAGEM</span></button>
-        <div className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite">{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Salvo neste aparelho' : 'Modo avião · salvo neste aparelho'}</span></div>
+        <AppNavigation mode="desktop" current={activeSection} onNavigate={navigate} />
+        <div className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite" aria-label={online ? 'Conectado' : 'Sem conexão'} title={online ? 'Conectado' : 'Sem conexão'}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Online' : 'Offline'}</span></div>
       </header>
 
       <main className="page-content">
         {view === 'home' && <Home matches={matches} onNew={newMatch} onOpen={openMatch} />}
         {view === 'create' && <CreateMatch sport={sport} home={homeDraft} away={awayDraft} onSport={resetDrafts} onChange={updateDraft} onLogo={selectLogo} onSubmit={createMatch} onCancel={() => setView('home')} />}
-        {view === 'match' && match && <LiveMatch match={match} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onShare={openShareDialog} shareStatus={shareStatus} onImportRoster={() => setRosterImportOpen(true)} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
+        {view === 'match' && match && <LiveMatch match={match} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onShare={openShareDialog} shareStatus={shareStatus} onImportRoster={() => setProDialogFeature('Importar escalações')} onProAction={setProDialogFeature} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
         {view === 'watch' && (watchMatch
-          ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
+          ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
           : <ShareWaiting status={watchStatus} onLeave={leaveWatch} />)}
         {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onOpen={openMatch} matches={matches} />}
+        {view === 'profile' && <ProfilePage name={profileNameDraft} onNameChange={setProfileNameDraft} onSave={saveProfile} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
       </main>
 
+      <AppNavigation mode="floating" current={activeSection} onNavigate={navigate} />
       {eventKind && match && <EventDialog kind={eventKind} match={match} teamId={eventTeamId} playerId={eventPlayerId} outgoingId={outgoingPlayerId} incomingId={incomingPlayerId} onTeam={(id) => {
         const selected = match.teams.find((team) => team.id === id)
         setEventTeamId(id)
@@ -402,15 +444,94 @@ function App() {
       }} onPlayer={setEventPlayerId} onOutgoing={setOutgoingPlayerId} onIncoming={setIncomingPlayerId} onSubmit={saveEvent} onClose={() => setEventKind(null)} />}
       {rosterImportOpen && match && <RosterImportDialog teams={match.teams} onClose={() => setRosterImportOpen(false)} onApply={applyRoster} />}
       {shareDialogOpen && <ShareDialog url={shareUrl} status={shareStatus} onCopy={() => void copyShareUrl()} onClose={() => setShareDialogOpen(false)} onRetry={openShareDialog} onRevoke={stopSharing} />}
+      {proDialogFeature && <UpgradeDialog feature={proDialogFeature} onClose={() => setProDialogFeature(null)} />}
       {toast && <div className="toast" role="status"><Check size={17} />{toast}</div>}
     </div>
   )
 }
 
+function AppNavigation({ mode, current, onNavigate }: {
+  mode: 'desktop' | 'floating'
+  current: NavigationSection
+  onNavigate: (section: NavigationSection) => void
+}) {
+  const sections: Array<{ id: NavigationSection; label: string; icon: typeof HomeIcon; locked?: boolean }> = [
+    { id: 'matches', label: 'Partidas', icon: HomeIcon },
+    { id: 'board', label: 'Prancheta', icon: BarChart3 },
+    { id: 'scenarios', label: 'Cenários', icon: Sparkles, locked: true },
+    { id: 'profile', label: 'Perfil', icon: UserRound },
+  ]
+
+  return <nav className={`app-navigation ${mode}`} aria-label="Navegação principal">
+    {sections.map(({ id, label, icon: Icon, locked }) => <button
+      type="button"
+      key={id}
+      className={`navigation-item ${current === id ? 'active' : ''} ${locked ? 'premium-item' : ''}`}
+      aria-current={current === id ? 'page' : undefined}
+      aria-label={locked ? `${label}, recurso Pro` : label}
+      onClick={() => onNavigate(id)}
+    >
+      <span className="navigation-icon"><Icon size={18} />{locked && <LockKeyhole className="navigation-lock" size={11} />}</span>
+      <span>{label}</span>
+    </button>)}
+  </nav>
+}
+
+function ProfilePage({ name, onNameChange, onSave, onUpgrade }: {
+  name: string
+  onNameChange: (name: string) => void
+  onSave: (event: FormEvent) => void
+  onUpgrade: () => void
+}) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'P'
+
+  return <section className="profile-view">
+    <div className="profile-heading"><div><p className="eyebrow">CONTA E PREFERÊNCIAS</p><h1>Meu perfil</h1></div><span className="profile-tier"><span />Plano gratuito</span></div>
+    <form className="profile-card" onSubmit={onSave}>
+      <div className="profile-avatar" aria-hidden="true">{initials}</div>
+      <div className="profile-name-fields">
+        <label className="field-label" htmlFor="profile-display-name">Nome de exibição</label>
+        <input id="profile-display-name" value={name} onChange={(event) => onNameChange(event.target.value)} placeholder="Como podemos chamar você?" maxLength={40} />
+      </div>
+      <button className="primary-button profile-save" type="submit">Salvar perfil</button>
+    </form>
+    <section className="profile-options">
+      <div className="section-heading"><h2>Seu plano</h2><span>RECURSOS</span></div>
+      <div className="profile-plan-card">
+        <div className="plan-icon"><Sparkles size={20} /></div>
+        <div><strong>Pranchetagem Pro</strong><p>Ferramentas avançadas, importação de escalações e cenários táticos.</p></div>
+        <button type="button" className="secondary-button" onClick={onUpgrade}>Ver planos</button>
+      </div>
+      <div className="profile-account-card">
+        <div><strong>Conta</strong><p>Você está usando o app sem uma conta conectada.</p></div>
+        <span className="coming-soon">CONTA EM BREVE</span>
+      </div>
+    </section>
+  </section>
+}
+
+function UpgradeDialog({ feature, onClose }: { feature: string; onClose: () => void }) {
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="upgrade-dialog" role="dialog" aria-modal="true" aria-labelledby="upgrade-dialog-title">
+      <div className="upgrade-dialog-top"><span className="pro-badge"><LockKeyhole size={13} /> PRANCHETAGEM PRO</span><button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={20} /></button></div>
+      <p className="eyebrow">{feature.toUpperCase()} · RECURSO PRO</p>
+      <h2 id="upgrade-dialog-title">Leve sua prancheta mais longe.</h2>
+      <ul className="pro-benefits">
+        <li><Check size={17} /><span><strong>Lousa tática avançada</strong><small>Desenhe jogadas e organize movimentos.</small></span></li>
+        <li><Check size={17} /><span><strong>Importação de escalações</strong><small>Use texto, fotos e planilhas para montar seu elenco.</small></span></li>
+        <li><Check size={17} /><span><strong>Cenários reutilizáveis</strong><small>Salve situações de treino para usar novamente.</small></span></li>
+      </ul>
+      <div className="upgrade-coming-soon"><strong>Pagamento seguro pelo Asaas</strong><span>Após o pagamento, a ativação do Pro ainda precisa ser confirmada manualmente. A integração automática será configurada depois.</span></div>
+      <a className="primary-button upgrade-close" href="https://www.asaas.com/000/c/u7crfwhi6worv0fy" target="_blank" rel="noopener noreferrer">Assinar plano Pro</a>
+      <button type="button" className="upgrade-free-action" onClick={onClose}>Continuar no plano gratuito</button>
+    </section>
+  </div>
+}
+
 function Home({ matches, onNew, onOpen }: { matches: Match[]; onNew: () => void; onOpen: (match: Match) => void }) {
   return <section className="home-view">
-    <div className="home-heading"><div><p className="eyebrow">PRANCHETA DE CAMPO <span>·</span> SEM LOGIN</p><h1>O jogo começa<br /><em>aqui.</em></h1><p className="home-intro">Placar e eventos, sem depender de sinal.</p></div><button className="primary-button new-match-button" onClick={onNew}><Plus size={19} />Nova partida</button></div>
-    <div className="home-stats"><div><span className="stat-number">{matches.length.toString().padStart(2, '0')}</span><span>partidas neste aparelho</span></div><span className="home-rule" /><div><span className="stat-caption"><Shield size={16} /> Seus dados ficam locais</span><span>Futebol · futsal · basquete</span></div></div>
+    <div className="home-heading"><div><p className="eyebrow">PRANCHETA DE CAMPO <span>·</span> PARTIDAS</p><h1>O jogo começa<br /><em>aqui.</em></h1><p className="home-intro">Placar e eventos, mesmo sem conexão.</p></div><button className="primary-button new-match-button" onClick={onNew}><Plus size={19} />Nova partida</button></div>
+    <div className="home-stats"><div><span className="stat-number">{matches.length.toString().padStart(2, '0')}</span><span>partidas registradas</span></div><span className="home-rule" /><div><span className="stat-caption"><Shield size={16} /> Offline primeiro</span><span>Futebol · futsal · basquete</span></div></div>
     <section className="match-list-section"><div className="section-heading"><h2>Últimas partidas</h2><span>{matches.length}</span></div>
       {matches.length === 0 ? <div className="empty-state"><div className="empty-pitch"><span>+</span></div><p>Nenhuma partida registrada.</p><button className="text-button" onClick={onNew}>Começar uma partida <ArrowRight size={16} /></button></div> : <div className="saved-matches">{matches.slice(0, 8).map((item) => <button className="saved-match" key={item.id} onClick={() => onOpen(item)}><span className={`status-dot ${item.status}`} /><span className="saved-match-info"><strong>{item.teams[0].name} <span>×</span> {item.teams[1].name}</strong><small>{sportNames[item.sport]} · {new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(new Date(item.createdAt))}</small></span><span className="saved-score">{scoreFor(item, item.teams[0].id)}–{scoreFor(item, item.teams[1].id)}</span><span className="saved-status">{item.status === 'live' ? 'Ao vivo' : 'Encerrada'}</span><ArrowRight size={17} /></button>)}</div>}
     </section><footer className="page-footer"><span>PRANCHETAGEM</span><span>REGISTRO DE JOGO · OFFLINE PRIMEIRO</span></footer>
@@ -426,7 +547,7 @@ function CreateMatch({ sport, home, away, onSport, onChange, onLogo, onSubmit, o
   return <section className="create-view"><button className="back-button" onClick={onCancel}><ArrowLeft size={17} />Partidas</button><div className="create-title"><p className="eyebrow">CONFIGURAÇÃO RÁPIDA</p><h1>Nova partida</h1></div>
     <form onSubmit={onSubmit}><fieldset className="sport-picker"><legend>Modalidade</legend><div className="sport-options">{(['football', 'futsal', 'basketball'] as Sport[]).map((item) => <button type="button" className={`sport-option ${sport === item ? 'selected' : ''}`} key={item} onClick={() => onSport(item)}><span className="sport-symbol">{sportIcon(item)}</span><span>{sportNames[item]}</span>{sport === item && <Check size={15} />}</button>)}</div></fieldset>
       <div className="team-setup-grid"><TeamFields side="home" label="Time da casa" draft={home} sport={sport} onChange={onChange} onLogo={onLogo} /><div className="versus-mark">VS</div><TeamFields side="away" label="Time visitante" draft={away} sport={sport} onChange={onChange} onLogo={onLogo} /></div>
-      <div className="create-note"><Shield size={17} /><span>Partida salva neste aparelho. Sem conta, sem elenco para preencher.</span></div><div className="create-actions"><button className="primary-button" type="submit"><Flag size={17} />Começar partida</button></div>
+      <div className="create-note"><Shield size={17} /><span>Você pode começar sem criar uma conta.</span></div><div className="create-actions"><button className="primary-button" type="submit"><Flag size={17} />Começar partida</button></div>
     </form>
   </section>
 }
@@ -443,7 +564,7 @@ function TeamFields({ side, label, draft, sport, onChange, onLogo }: {
   </fieldset>
 }
 
-function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare, shareStatus, onImportRoster, onResetPositions, onPlayerMove, onMarksChange }: {
+function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare, shareStatus, onImportRoster, onProAction, onResetPositions, onPlayerMove, onMarksChange }: {
   match: Match
   onEvent: (kind: EventKind) => void
   onFinish: () => void
@@ -452,6 +573,7 @@ function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare
   onShare: () => void
   shareStatus: ShareStatus | 'idle'
   onImportRoster: () => void
+  onProAction: (feature: string) => void
   onResetPositions: () => void
   onPlayerMove: (teamId: string, playerId: string, x: number, y: number) => void
   onMarksChange: (marks: BoardMark[]) => void
@@ -460,7 +582,7 @@ function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare
   const actions: Record<EventKind, typeof Goal> = { goal: Goal, yellow: Shield, red: Shield, foul: CircleHelp, penalty: Goal, substitution: RotateCcw }
   return <section className="live-view"><div className="live-topline"><button className="back-button" onClick={onHome}><ArrowLeft size={17} />Partidas</button><span className="live-pill"><span />{readOnly ? 'ACOMPANHANDO AO VIVO' : 'PARTIDA AO VIVO'}</span><span className="sport-tag">{sportNames[match.sport]}</span>{!readOnly && <button className="share-button" onClick={onShare}><Share2 size={17} /><span>{shareStatus === 'connected' ? 'Link ativo' : 'Compartilhar'}</span></button>}</div>
     <div className="scoreboard"><TeamScore team={homeTeam} score={scoreFor(match, homeTeam.id)} /><div className="score-center"><span className="score-value">{scoreFor(match, homeTeam.id)}<i>:</i>{scoreFor(match, awayTeam.id)}</span><span className="score-clock"><Clock3 size={14} />{formatTime(match.startedAt)} início</span></div><TeamScore team={awayTeam} score={scoreFor(match, awayTeam.id)} away /></div>
-    <div className="pitch-heading"><h2>Campo tático</h2><span>{readOnly ? 'VISUALIZAÇÃO AO VIVO' : 'ARRASTE PEÇAS · DESENHE JOGADAS'}</span></div><TacticalBoard match={match} readOnly={readOnly} onPlayerMove={onPlayerMove} onMarksChange={onMarksChange} onImportRoster={onImportRoster} onSubstitute={() => onEvent('substitution')} onResetPositions={onResetPositions} />
+    <div className="pitch-heading"><h2>Campo tático</h2><span>{readOnly ? 'VISUALIZAÇÃO AO VIVO' : 'ARRASTE PEÇAS · DESENHE JOGADAS'}</span></div><TacticalBoard match={match} readOnly={readOnly} onPlayerMove={onPlayerMove} onMarksChange={onMarksChange} onImportRoster={onImportRoster} onSubstitute={() => onProAction('Substituir peças na prancheta')} onResetPositions={onResetPositions} onProAction={onProAction} />
     {!readOnly && <section className="event-controls"><div className="section-heading"><h2>Registrar evento</h2><span>{match.events.length} registrados</span></div><div className="event-buttons">{eventKinds.map((kind) => { const Icon = actions[kind]; return <button className={`event-action ${kind}`} onClick={() => onEvent(kind)} key={kind}><span className="event-icon"><Icon size={18} /></span><span>{eventLabels[kind]}</span></button> })}</div></section>}
     <Timeline events={match.events} compact />{!readOnly && <div className="finish-bar"><span>{match.events.length < 3 ? `${3 - match.events.length} eventos até o resumo` : 'Seu resumo está pronto'}</span><button className="finish-button" onClick={onFinish}><Flag size={16} />Encerrar jogo</button></div>}
   </section>

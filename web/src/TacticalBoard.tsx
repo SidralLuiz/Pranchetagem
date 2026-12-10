@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
-  ArrowUpRight, Eraser, FileUp, Minus, Pencil, Redo2, Replace, RotateCcw,
-  Trash2, Undo2,
+  ArrowUpRight, Eraser, FileUp, LockKeyhole, Minus, Pencil, Redo2, Replace,
+  RotateCcw, Trash2, Undo2,
 } from 'lucide-react'
 import { newId, type BoardMark, type Match } from './model'
 
@@ -23,6 +23,7 @@ export function TacticalBoard({
   onImportRoster,
   onSubstitute,
   onResetPositions,
+  onProAction,
   readOnly = false,
 }: {
   match: Match
@@ -31,6 +32,7 @@ export function TacticalBoard({
   onImportRoster: () => void
   onSubstitute: () => void
   onResetPositions: () => void
+  onProAction: (feature: string) => void
   readOnly?: boolean
 }) {
   const [tool, setTool] = useState<Tool>('move')
@@ -38,16 +40,12 @@ export function TacticalBoard({
   const [marks, setMarks] = useState(match.boardMarks ?? [])
   const [draftMark, setDraftMark] = useState<DraftMark | null>(null)
   const [dragged, setDragged] = useState<{ key: string; x: number; y: number } | null>(null)
-  const undoStack = useRef<BoardMark[][]>([])
-  const redoStack = useRef<BoardMark[][]>([])
   const drawing = useRef<{ kind: DraftMark['kind']; start: Point; points: Point[] } | null>(null)
   const drag = useRef<Drag | null>(null)
   const pitchRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setMarks(match.boardMarks ?? [])
-    undoStack.current = []
-    redoStack.current = []
   }, [match.id, match.boardMarks])
 
   const pointFromEvent = (event: PointerEvent): Point => {
@@ -60,8 +58,6 @@ export function TacticalBoard({
   }
 
   const commitMarks = (next: BoardMark[]) => {
-    undoStack.current.push(marks)
-    redoStack.current = []
     setMarks(next)
     onMarksChange(next)
   }
@@ -116,42 +112,26 @@ export function TacticalBoard({
     commitMarks(marks.filter((mark) => mark.id !== id))
   }
 
-  const undo = () => {
-    const previous = undoStack.current.pop()
-    if (!previous) return
-    redoStack.current.push(marks)
-    setMarks(previous)
-    onMarksChange(previous)
-  }
-
-  const redo = () => {
-    const next = redoStack.current.pop()
-    if (!next) return
-    undoStack.current.push(marks)
-    setMarks(next)
-    onMarksChange(next)
-  }
-
-  const tools: Array<{ id: Tool; label: string; icon: typeof Pencil }> = [
+  const tools: Array<{ id: Tool; label: string; icon: typeof Pencil; pro?: boolean }> = [
     { id: 'move', label: 'Mover jogadores', icon: Replace },
-    { id: 'freehand', label: 'Lápis', icon: Pencil },
-    { id: 'line', label: 'Linha', icon: Minus },
-    { id: 'arrow', label: 'Seta', icon: ArrowUpRight },
-    { id: 'eraser', label: 'Apagar traço', icon: Eraser },
+    { id: 'freehand', label: 'Lápis', icon: Pencil, pro: true },
+    { id: 'line', label: 'Linha', icon: Minus, pro: true },
+    { id: 'arrow', label: 'Seta', icon: ArrowUpRight, pro: true },
+    { id: 'eraser', label: 'Apagar traço', icon: Eraser, pro: true },
   ]
 
   return <div className="tactical-board">
     {!readOnly && <div className="board-toolbar" aria-label="Ferramentas da prancheta">
-      <div className="board-tool-group">{tools.map(({ id, label, icon: Icon }) => <button type="button" className={`board-tool ${tool === id ? 'selected' : ''}`} key={id} aria-label={label} aria-pressed={tool === id} title={label} onClick={() => setTool(id)}><Icon size={18} /></button>)}</div>
+      <div className="board-tool-group">{tools.map(({ id, label, icon: Icon, pro }) => <button type="button" className={`board-tool ${tool === id ? 'selected' : ''} ${pro ? 'board-pro-action' : ''}`} key={id} aria-label={pro ? `${label} (Pro)` : label} aria-pressed={!pro && tool === id} title={pro ? `${label} · Pro` : label} onClick={() => pro ? onProAction(label) : setTool(id)}><Icon size={18} />{pro && <LockKeyhole className="board-lock" size={11} />}</button>)}</div>
       <span className="board-toolbar-divider" />
-      <button type="button" className="board-tool" aria-label="Desfazer" title="Desfazer" disabled={!undoStack.current.length} onClick={undo}><Undo2 size={18} /></button>
-      <button type="button" className="board-tool" aria-label="Refazer" title="Refazer" disabled={!redoStack.current.length} onClick={redo}><Redo2 size={18} /></button>
+      <button type="button" className="board-tool board-pro-action" aria-label="Desfazer (Pro)" title="Desfazer · Pro" onClick={() => onProAction('Desfazer e refazer')}><Undo2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
+      <button type="button" className="board-tool board-pro-action" aria-label="Refazer (Pro)" title="Refazer · Pro" onClick={() => onProAction('Desfazer e refazer')}><Redo2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
       <div className="board-colors" aria-label="Cor do desenho">{colors.map((item) => <button type="button" key={item} className={`board-color ${color === item ? 'selected' : ''}`} aria-label={`Usar cor ${item}`} aria-pressed={color === item} style={{ backgroundColor: item }} onClick={() => setColor(item)} />)}</div>
-      <button type="button" className="board-tool board-destructive" aria-label="Limpar desenhos" title="Limpar desenhos" disabled={!marks.length} onClick={() => commitMarks([])}><Trash2 size={18} /></button>
+      <button type="button" className="board-tool board-destructive board-pro-action" aria-label="Limpar desenhos (Pro)" title="Limpar desenhos · Pro" onClick={() => onProAction('Limpar desenhos')}><Trash2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
       <button type="button" className="board-tool" aria-label="Resetar posições" title="Resetar posições" onClick={onResetPositions}><RotateCcw size={18} /></button>
       <span className="board-toolbar-divider" />
-      <button type="button" className="board-action" onClick={onSubstitute}><Replace size={17} /><span>Substituir</span></button>
-      <button type="button" className="board-action" onClick={onImportRoster}><FileUp size={17} /><span>Escalação</span></button>
+      <button type="button" className="board-action premium-board-action" onClick={onSubstitute}><Replace size={17} /><span>Substituir</span><LockKeyhole size={12} /></button>
+      <button type="button" className="board-action premium-board-action" onClick={onImportRoster}><FileUp size={17} /><span>Escalação</span><LockKeyhole size={12} /></button>
     </div>}
 
     <div ref={pitchRef} className={`pitch ${match.sport} board-tool-${tool}`} onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={endPointer} onPointerCancel={endPointer}>
