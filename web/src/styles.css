@@ -265,6 +265,34 @@ h1 em { color: var(--pine); font-style: normal; }
 .boot-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #68746a; font-size: 12px; }
 .boot-mark { width: 42px; height: 42px; display: grid; place-items: center; background: var(--pine); color: white; font-family: var(--display); font-size: 22px; }
 .profile-view { max-width: 760px; margin: 0 auto; padding: 56px 0 48px; }
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: max(22px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom)); background: radial-gradient(#173f350b .7px, transparent .7px); background-size: 7px 7px; }
+.auth-card { width: min(100%, 440px); padding: clamp(22px, 6vw, 42px); border: 1px solid var(--line); background: #fbfaf5; box-shadow: 0 12px 40px #17241f0c; }
+.auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 38px; color: var(--pine); font-size: 10px; font-weight: 850; letter-spacing: 1.4px; }
+.auth-card > .eyebrow { margin-bottom: 9px; }
+.auth-card > h1 { font-size: clamp(38px, 9vw, 50px); }
+.auth-intro { margin: 12px 0 24px; color: #68746a; font-size: 12px; line-height: 1.6; }
+.auth-form { display: grid; gap: 16px; }
+.auth-input-wrap { position: relative; display: flex; align-items: center; }
+.auth-input-wrap > svg { position: absolute; left: 12px; color: #7a867d; }
+.auth-input-wrap input { width: 100%; height: 46px; padding: 0 12px 0 39px; border: 1px solid #d5d9d1; border-radius: 2px; background: #fff; color: var(--ink); font-size: 13px; }
+.auth-hint { color: #7b857d; font-size: 10px; font-weight: 500; }
+.auth-submit { width: 100%; margin-top: 3px; }
+.auth-submit svg { margin-left: auto; }
+.auth-links { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; color: #737e75; font-size: 10px; }
+.auth-links button, .auth-switch button { padding: 0; border: 0; background: transparent; color: var(--pine); font-size: inherit; font-weight: 800; cursor: pointer; }
+.auth-links > button { color: #68746a; font-weight: 650; }
+.auth-switch { margin: 18px 0 0; color: #737e75; font-size: 11px; text-align: center; }
+.auth-back { display: inline-flex; align-items: center; gap: 6px; margin-top: 17px; padding: 5px 0; border: 0; background: transparent; color: var(--pine); font-size: 11px; font-weight: 750; cursor: pointer; }
+.auth-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 28px 0 0; color: #818a82; font-size: 9px; }
+.auth-privacy svg { color: var(--pine); }
+.auth-message, .auth-error { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 11px; font-size: 10px; line-height: 1.5; }
+.auth-message { background: #e8eee6; color: var(--pine); }
+.auth-message svg { flex: none; }
+.auth-error { background: #f9e7dc; color: #8d3f2d; }
+.auth-unconfigured { text-align: center; }
+.auth-unconfigured > .brand-mark { margin: 0 auto 20px; }
+.auth-unconfigured > h1 { font-size: 38px; }
+.auth-unconfigured > p:last-child { color: #68746a; font-size: 12px; line-height: 1.6; }
 .profile-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
 .profile-heading h1 { font-size: clamp(42px, 7vw, 58px); }
 .profile-tier { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid var(--line); background: #fbfaf5; color: #68746a; font-size: 10px; font-weight: 750; }
@@ -376,6 +404,9 @@ h1 em { color: var(--pine); font-style: normal; }
   .summary-actions { flex-direction: column; }
   .summary-actions button { width: 100%; }
   .profile-view { padding-top: 30px; }
+  .auth-card { padding: 24px 20px; }
+  .auth-brand { margin-bottom: 30px; }
+  .auth-links { align-items: flex-start; flex-direction: column; }
   .profile-heading { align-items: flex-start; flex-direction: column; gap: 13px; margin-bottom: 20px; }
   .profile-heading h1 { font-size: 45px; }
   .profile-card { grid-template-columns: auto 1fr; gap: 12px; padding: 15px; }

@@ -58,6 +58,7 @@ function makeShareUrl(readerToken: string): string {
 
 function prepareSnapshot(match: Match): Match {
   const snapshot = structuredClone(match)
+  delete snapshot.ownerId
   snapshot.teams.forEach((team) => { delete team.logo })
   if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > 180_000) {
     throw new Error('A partida excede o limite seguro para compartilhamento.')

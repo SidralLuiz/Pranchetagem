@@ -42,6 +42,7 @@ export type MatchEvent = {
 export type Match = {
   id: string
   clientId: string
+  ownerId?: string
   sport: Sport
   teams: [Team, Team]
   events: MatchEvent[]

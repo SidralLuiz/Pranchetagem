@@ -20,8 +20,16 @@ O comando de build está no `wrangler.jsonc` para que `wrangler deploy` gere
 no painel, para evitar compilar o projeto duas vezes.
 
 Configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis de
-ambiente do build caso vá usar recursos que dependem do Supabase. São variáveis
-de build do Vite; não use a chave `service_role` no front-end.
+ambiente do build. O login, cadastro, recuperação de senha e perfil dependem do
+Supabase Auth e da migration `web/supabase/migrations/202612090001_auth_profiles.sql`.
+São variáveis públicas de build do Vite; nunca use a chave `service_role` no
+front-end. Configure também os domínios de produção e desenvolvimento em
+**Supabase Auth → URL Configuration → Redirect URLs** para o e-mail de
+recuperação de senha retornar ao app.
+
+As partidas continuam armazenadas localmente e são separadas por usuário no
+navegador. Partidas locais antigas sem proprietário são vinculadas à primeira
+conta que entrar depois desta atualização; contas seguintes não as recebem.
 
 Depois do primeiro deploy, habilite um domínio `workers.dev` nas configurações
 de networking do Worker. O Cloudflare provisiona HTTPS automaticamente.

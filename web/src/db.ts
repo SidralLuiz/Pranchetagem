@@ -7,10 +7,23 @@ class MatchDatabase extends Dexie {
 
 export const database = new MatchDatabase('pranchetagem-local')
 database.version(1).stores({ matches: 'id, status, updatedAt' })
+database.version(2).stores({ matches: 'id, status, updatedAt, ownerId' })
 
 export const pendingEventKey = 'pranchetagem-pending-event'
 
-export async function recoverInterruptedEvent(): Promise<void> {
+export async function loadMatchesForUser(userId: string): Promise<Match[]> {
+  return database.transaction('rw', database.matches, async () => {
+    const stored = await database.matches.toArray()
+    const legacy = stored.filter((match) => !match.ownerId)
+    if (legacy.length) {
+      await database.matches.bulkPut(legacy.map((match) => ({ ...match, ownerId: userId })))
+    }
+    const owned = await database.matches.where('ownerId').equals(userId).toArray()
+    return owned.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  })
+}
+
+export async function recoverInterruptedEvent(userId: string): Promise<void> {
   const pending = localStorage.getItem(pendingEventKey)
   if (!pending) return
 
@@ -20,6 +33,8 @@ export async function recoverInterruptedEvent(): Promise<void> {
     if (!match) {
       const { track } = await import('./telemetry')
       track('offline_data_lost', { matchId: journal.matchId, eventId: journal.event.id })
+    } else if (match.ownerId !== userId) {
+      return
     } else if (!match.events.some((event) => event.id === journal.event.id)) {
       await database.matches.put({ ...match, events: [...match.events, journal.event], updatedAt: journal.event.createdAt })
     }

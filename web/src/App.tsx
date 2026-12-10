@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import {
   ArrowLeft, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3, Copy,
   Flag, Goal, Home as HomeIcon, LockKeyhole, Plus, RotateCcw, Share2, Shield,
   Sparkles, UserRound, Wifi, WifiOff, X,
 } from 'lucide-react'
-import { database, pendingEventKey, recoverInterruptedEvent } from './db'
+import { database, loadMatchesForUser, pendingEventKey, recoverInterruptedEvent } from './db'
 import {
   createTeam, eventLabels, eventSymbols, formationOptions, newId, scoreFor,
   sportNames, type BoardMark, type EventKind, type Match, type MatchEvent, type Sport,
@@ -12,8 +13,11 @@ import {
 import { sessionDurationMs, track, trackInstallAccepted } from './telemetry'
 import { TacticalBoard } from './TacticalBoard'
 import { RosterImportDialog } from './RosterImportDialog'
+import { AuthScreen } from './AuthScreen'
 import type { ImportedPlayer } from './rosterImport'
+import { loadCurrentProfile, saveCurrentProfile } from './profile'
 import { joinMatchShare, startMatchShare, type ShareStatus } from './sharing'
+import { supabase } from './supabase'
 
 type View = 'home' | 'create' | 'match' | 'summary' | 'watch' | 'profile'
 type NavigationSection = 'matches' | 'board' | 'scenarios' | 'profile'
@@ -37,6 +41,9 @@ function App() {
   const [match, setMatch] = useState<Match | null>(null)
   const [view, setView] = useState<View>('home')
   const [loading, setLoading] = useState(true)
+  const [authReady, setAuthReady] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [passwordRecovery, setPasswordRecovery] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null)
   const [eventKind, setEventKind] = useState<EventKind | null>(null)
@@ -55,10 +62,23 @@ function App() {
   const [watchId, setWatchId] = useState(() => new URLSearchParams(location.hash.slice(1)).get('watch'))
   const [watchMatch, setWatchMatch] = useState<Match | null>(null)
   const [watchStatus, setWatchStatus] = useState<ShareStatus | 'idle'>('idle')
-  const [profileName, setProfileName] = useState(() => localStorage.getItem('pranchetagem-profile-name') ?? '')
+  const [profileName, setProfileName] = useState('')
   const [profileNameDraft, setProfileNameDraft] = useState(profileName)
   const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
   const hostShare = useRef<Awaited<ReturnType<typeof startMatchShare>> | null>(null)
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthReady(true)
+      return
+    }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession)
+      setAuthReady(true)
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
+    })
+    return () => subscription.unsubscribe()
+  }, [])
 
   useEffect(() => {
     const updateConnection = () => setOnline(navigator.onLine)
@@ -70,23 +90,56 @@ function App() {
     window.addEventListener('offline', updateConnection)
     window.addEventListener('beforeinstallprompt', captureInstallPrompt)
     window.addEventListener('appinstalled', trackInstallAccepted)
-    void (async () => {
-      await recoverInterruptedEvent()
-      const stored = await database.matches.orderBy('updatedAt').reverse().toArray()
-      setMatches(stored)
-      if (stored.length && !new URLSearchParams(location.hash.slice(1)).has('watch')) {
-        const latest = stored[0]
-        setMatch(latest)
-        setView(latest.status === 'finished' ? 'summary' : 'match')
-      }
-      setLoading(false)
-    })()
     return () => {
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
       window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
     }
   }, [])
+
+  useEffect(() => {
+    if (!authReady) return
+    if (!session || watchId) {
+      setLoading(false)
+      return
+    }
+
+    let active = true
+    setLoading(true)
+    void (async () => {
+      await loadMatchesForUser(session.user.id)
+      await recoverInterruptedEvent(session.user.id)
+      const stored = await loadMatchesForUser(session.user.id)
+      if (!active) return
+      setMatches(stored)
+      if (stored.length) {
+        const latest = stored[0]
+        setMatch(latest)
+        setView(latest.status === 'finished' ? 'summary' : 'match')
+      } else {
+        setView('home')
+      }
+      setLoading(false)
+    })().catch((error: unknown) => {
+      if (!active) return
+      setToast(error instanceof Error ? error.message : 'Não foi possível carregar suas partidas.')
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [authReady, session?.user.id, watchId])
+
+  useEffect(() => {
+    if (view !== 'profile' || !session) return
+    let active = true
+    void loadCurrentProfile().then((profile) => {
+      if (!active) return
+      setProfileName(profile.display_name)
+      setProfileNameDraft(profile.display_name)
+    }).catch((error: unknown) => {
+      if (active) setToast(error instanceof Error ? error.message : 'Não foi possível carregar o perfil.')
+    })
+    return () => { active = false }
+  }, [view, session?.user.id])
 
   useEffect(() => {
     if (!watchId) return
@@ -116,7 +169,13 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  const refreshMatches = async () => setMatches(await database.matches.orderBy('updatedAt').reverse().toArray())
+  const refreshMatches = async () => {
+    if (!session) {
+      setMatches([])
+      return
+    }
+    setMatches(await loadMatchesForUser(session.user.id))
+  }
 
   const stopSharing = () => {
     void hostShare.current?.close()
@@ -150,6 +209,9 @@ function App() {
   }
 
   const persistMatch = async (updated: Match) => {
+    if (!session || updated.ownerId !== session.user.id) {
+      throw new Error('Sua sessão não corresponde a esta partida. Entre novamente para continuar.')
+    }
     await database.matches.put(updated)
     setMatch(updated)
     await refreshMatches()
@@ -182,10 +244,15 @@ function App() {
 
   const createMatch = async (event: FormEvent) => {
     event.preventDefault()
+    if (!session) {
+      setToast('Entre novamente para criar uma partida.')
+      return
+    }
     const now = new Date().toISOString()
     const created: Match = {
       id: newId(),
       clientId: newId(),
+      ownerId: session.user.id,
       sport,
       teams: [
         createTeam(homeDraft.name.trim() || 'Meu time', homeDraft.color, homeDraft.formation, sport, homeDraft.logo || undefined),
@@ -225,6 +292,10 @@ function App() {
   const saveEvent = async (event: FormEvent) => {
     event.preventDefault()
     if (!match || !eventKind) return
+    if (!session || match.ownerId !== session.user.id) {
+      setToast('Sua sessão não corresponde a esta partida. Entre novamente para continuar.')
+      return
+    }
     const team = match.teams.find((item) => item.id === eventTeamId)
     if (!team) return
     const player = team.players.find((item) => item.id === eventPlayerId)
@@ -246,7 +317,7 @@ function App() {
       createdAt: now,
       minute: Math.max(1, Math.floor((Date.now() - new Date(match.startedAt).getTime()) / 60_000) + 1),
     }
-    localStorage.setItem(pendingEventKey, JSON.stringify({ matchId: match.id, event: newEvent }))
+    localStorage.setItem(pendingEventKey, JSON.stringify({ matchId: match.id, ownerId: session.user.id, event: newEvent }))
     try {
       const teams = eventKind === 'substitution' ? match.teams.map((item) => item.id !== team.id ? item : {
         ...item,
@@ -270,6 +341,10 @@ function App() {
 
   const finishMatch = async () => {
     if (!match) return
+    if (!session || match.ownerId !== session.user.id) {
+      setToast('Sua sessão não corresponde a esta partida. Entre novamente para continuar.')
+      return
+    }
     const now = new Date().toISOString()
     const finished = { ...match, status: 'finished' as const, finishedAt: now, updatedAt: now }
     await database.matches.put(finished)
@@ -328,17 +403,39 @@ function App() {
     setView('profile')
   }
 
-  const saveProfile = (event: FormEvent) => {
+  const saveProfile = async (event: FormEvent) => {
     event.preventDefault()
-    const updatedName = profileNameDraft.trim()
-    localStorage.setItem('pranchetagem-profile-name', updatedName)
-    setProfileName(updatedName)
-    setProfileNameDraft(updatedName)
-    setToast('Perfil atualizado.')
+    try {
+      const profile = await saveCurrentProfile(profileNameDraft)
+      setProfileName(profile.display_name)
+      setProfileNameDraft(profile.display_name)
+      setToast('Perfil atualizado.')
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Não foi possível salvar o perfil.')
+    }
+  }
+
+  const signOut = async () => {
+    if (!supabase) return
+    if (hostShare.current) stopSharing()
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      setToast(`Não foi possível sair: ${error.message}`)
+      return
+    }
+    setPasswordRecovery(false)
+    setProfileName('')
+    setMatches([])
+    setMatch(null)
+    setView('home')
   }
 
   const updatePlayerPosition = (teamId: string, playerId: string, x: number, y: number) => {
     if (!match) return
+    if (!session || match.ownerId !== session.user.id) {
+      setToast('Sua sessão não corresponde a esta partida. Entre novamente para continuar.')
+      return
+    }
     const updated: Match = {
       ...match,
       teams: match.teams.map((team) => team.id !== teamId ? team : {
@@ -353,6 +450,10 @@ function App() {
 
   const updateBoardMarks = (boardMarks: BoardMark[]) => {
     if (!match) return
+    if (!session || match.ownerId !== session.user.id) {
+      setToast('Sua sessão não corresponde a esta partida. Entre novamente para continuar.')
+      return
+    }
     const updated = { ...match, boardMarks, updatedAt: new Date().toISOString() }
     setMatch(updated)
     void database.matches.put(updated).then(refreshMatches)
@@ -412,6 +513,10 @@ function App() {
     setView('home')
   }
 
+  if (!watchId && !authReady) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Verificando sua sessão</span></div>
+  if (!watchId && (!session || passwordRecovery)) {
+    return <AuthScreen recoveryMode={passwordRecovery} onRecoveryComplete={() => setPasswordRecovery(false)} />
+  }
   if (loading) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Preparando a prancheta</span></div>
 
   const activeSection: NavigationSection = view === 'profile' ? 'profile' : view === 'match' ? 'board' : 'matches'
@@ -432,7 +537,7 @@ function App() {
           ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
           : <ShareWaiting status={watchStatus} onLeave={leaveWatch} />)}
         {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onOpen={openMatch} matches={matches} />}
-        {view === 'profile' && <ProfilePage name={profileNameDraft} onNameChange={setProfileNameDraft} onSave={saveProfile} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
+        {view === 'profile' && session && <ProfilePage name={profileNameDraft} email={session.user.email ?? ''} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
       </main>
 
       <AppNavigation mode="floating" current={activeSection} onNavigate={navigate} />
@@ -477,10 +582,12 @@ function AppNavigation({ mode, current, onNavigate }: {
   </nav>
 }
 
-function ProfilePage({ name, onNameChange, onSave, onUpgrade }: {
+function ProfilePage({ name, email, onNameChange, onSave, onSignOut, onUpgrade }: {
   name: string
+  email: string
   onNameChange: (name: string) => void
   onSave: (event: FormEvent) => void
+  onSignOut: () => void
   onUpgrade: () => void
 }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'P'
@@ -491,7 +598,7 @@ function ProfilePage({ name, onNameChange, onSave, onUpgrade }: {
       <div className="profile-avatar" aria-hidden="true">{initials}</div>
       <div className="profile-name-fields">
         <label className="field-label" htmlFor="profile-display-name">Nome de exibição</label>
-        <input id="profile-display-name" value={name} onChange={(event) => onNameChange(event.target.value)} placeholder="Como podemos chamar você?" maxLength={40} />
+        <input id="profile-display-name" value={name} onChange={(event) => onNameChange(event.target.value)} placeholder="Como podemos chamar você?" maxLength={40} required />
       </div>
       <button className="primary-button profile-save" type="submit">Salvar perfil</button>
     </form>
@@ -503,8 +610,8 @@ function ProfilePage({ name, onNameChange, onSave, onUpgrade }: {
         <button type="button" className="secondary-button" onClick={onUpgrade}>Ver planos</button>
       </div>
       <div className="profile-account-card">
-        <div><strong>Conta</strong><p>Você está usando o app sem uma conta conectada.</p></div>
-        <span className="coming-soon">CONTA EM BREVE</span>
+        <div><strong>Conta conectada</strong><p>{email}</p></div>
+        <button type="button" className="secondary-button" onClick={onSignOut}>Sair</button>
       </div>
     </section>
   </section>
