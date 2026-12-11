@@ -21,11 +21,15 @@ no painel, para evitar compilar o projeto duas vezes.
 
 Configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis de
 ambiente do build. O login, cadastro, recuperação de senha e perfil dependem do
-Supabase Auth e da migration `web/supabase/migrations/202612090001_auth_profiles.sql`.
-São variáveis públicas de build do Vite; nunca use a chave `service_role` no
+Supabase Auth, das migrations em `web/supabase/migrations/` e da Edge Function
+`username-auth`. Aplique as migrations e publique as funções Supabase conforme
+[a documentação de segurança](./web/supabase/SECURITY.md). Contas podem ser
+criadas com nome de usuário e senha sem e-mail; a recuperação de senha só fica
+disponível depois de associar e confirmar um e-mail real no perfil. Essas duas
+variáveis são públicas de build do Vite; nunca use a chave `service_role` no
 front-end. Configure também os domínios de produção e desenvolvimento em
-**Supabase Auth → URL Configuration → Redirect URLs** para o e-mail de
-recuperação de senha retornar ao app.
+**Supabase Auth → URL Configuration → Redirect URLs** para recuperação e
+confirmação de e-mail retornarem ao app.
 
 As partidas continuam armazenadas localmente e são separadas por usuário no
 navegador. Partidas locais antigas sem proprietário são vinculadas à primeira

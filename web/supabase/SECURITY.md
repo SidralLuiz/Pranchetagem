@@ -2,7 +2,13 @@
 
 ## Authentication and profiles
 
-The web app uses Supabase Auth for email/password registration, sign-in, and password recovery. Apply `migrations/202612090001_auth_profiles.sql` before enabling the app. It creates one profile row per auth user, enables RLS, and grants only `authenticated` users access to rows whose `id` matches `auth.uid()`. There are no delete policies; deleting a Supabase Auth user cascades to that user's profile.
+The app supports email/password sign-in for existing email accounts and username/password accounts created without an email. Username accounts use a reserved `.invalid` address internally until the user associates a real email from the profile page. The placeholder is not a contact address; password recovery is unavailable until a real email is associated and confirmed. Usernames are unique, normalized to lowercase, and spaces become periods.
+
+Apply `migrations/202612090001_auth_profiles.sql` and `migrations/202612110001_username_auth.sql` before deploying the username-auth function. The migrations create one profile row per auth user, enable RLS, and grant authenticated users access only to their own profile. Deleting a Supabase Auth user cascades to that user's profile.
+
+The public `username-auth` Edge Function creates accounts through the Supabase Auth Admin API and signs in by looking up the current Auth email for a username. It validates the exact app origin and public API key, applies per-IP/per-username rate limits, and returns only session tokens. Its service-role key is used only inside the Edge Function. It is the only auth function with JWT verification disabled; do not expose the service-role key to the browser.
+
+Username accounts can associate a real email in the profile page. Supabase must send a confirmation to the new address; configure working SMTP before enabling this in production. Since the old placeholder address cannot receive mail, configure email-change confirmation to require the new address only, while keeping confirmation of that new address enabled. After confirmation, users can sign in with either their username or real email and can use email password recovery.
 
 Configure the production and local app origins in Supabase Auth's allowed redirect URLs. Password recovery redirects to the app root; Supabase must allow that URL. Configure email confirmation and password policies in the Supabase Auth dashboard to match the product's signup policy.
 
@@ -17,11 +23,11 @@ The Edge Function validates the project API key, exact configured origins, reque
 ## Configure
 
 1. Put the project URL and publishable/anon key in `web/.env.local` using `web/.env.example` as a template. These values are public client configuration; never use the service-role key here.
-2. Link the Supabase CLI to project `lblcwtlekgkzgsbagqky` and apply all migrations in `migrations/` in order.
+2. Link the Supabase CLI to project `lblcwtlekgkzgsbagqky` and apply all migrations in `migrations/` in order with `supabase db push`.
 3. Configure `APP_ORIGINS` as a comma-separated exact origin allowlist, including the production app origin and any staging origin that is intentionally enabled.
-4. Set a random, private `RATE_LIMIT_HMAC_KEY` in Edge Function secrets. Do not reuse the anon key. The function also needs the platform-provided `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_ANON_KEY` or `SUPABASE_PUBLISHABLE_KEY` values.
-5. Deploy `live-match-share` and keep JWT verification disabled only for this function. The handler validates the public API key and each reader/writer capability itself; all other functions should keep their normal JWT policy.
-6. Confirm the migration leaves direct `anon`/`authenticated` access denied. Test creating, reading, updating, expiry, revocation, rate limiting, and origin rejection in staging before production.
+4. Set a random, private `RATE_LIMIT_HMAC_KEY` of at least 32 characters in Edge Function secrets. Do not reuse the anon key. The functions also need the platform-provided `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_ANON_KEY` or `SUPABASE_PUBLISHABLE_KEY` values.
+5. Deploy `username-auth` and `live-match-share` from this directory. `supabase/config.toml` disables JWT verification only for these public handlers; each validates its public API key, exact origins, and request permissions itself.
+6. Confirm the migration leaves direct `anon` access denied for profiles and rate-limit data. Test username creation, username/email sign-in, email linking/confirmation, password recovery after linking, rate limiting, and origin rejection in staging before production.
 
 The SQL rate limiter is atomic per keyed client address and action. Deploy behind Supabase's trusted ingress and confirm the forwarded client-IP header is supplied by that ingress; never trust a client-provided forwarding header at another proxy. Add gateway/WAF limits for additional protection.
 

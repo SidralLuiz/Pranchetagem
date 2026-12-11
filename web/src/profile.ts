@@ -3,6 +3,7 @@ import { requireAuthenticatedUser, supabase } from './supabase'
 export type UserProfile = {
   id: string
   display_name: string
+  username: string | null
 }
 
 export async function loadCurrentProfile(): Promise<UserProfile> {
@@ -11,7 +12,7 @@ export async function loadCurrentProfile(): Promise<UserProfile> {
 
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, display_name')
+    .select('id, display_name, username')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -32,7 +33,7 @@ export async function saveCurrentProfile(displayName: string): Promise<UserProfi
   const { data, error } = await supabase
     .from('profiles')
     .upsert({ id: user.id, display_name: normalizedName }, { onConflict: 'id' })
-    .select('id, display_name')
+    .select('id, display_name, username')
     .single()
 
   if (error) throw new Error(`Não foi possível salvar o perfil: ${error.message}`)

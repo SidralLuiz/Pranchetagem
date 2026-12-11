@@ -1,2 +1,5 @@
 [functions.live-match-share]
 verify_jwt = false
+
+[functions.username-auth]
+verify_jwt = false

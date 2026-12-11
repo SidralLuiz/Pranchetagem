@@ -10,6 +10,8 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
 }) {
   const [mode, setMode] = useState<AuthMode>(recoveryMode ? 'update-password' : 'sign-in')
   const [displayName, setDisplayName] = useState('')
+  const [username, setUsername] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -29,6 +31,27 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
     setConfirmPassword('')
   }
 
+  const functionErrorMessage = async (error: unknown) => {
+    if (error instanceof Error && 'context' in error && error.context instanceof Response) {
+      const payload: unknown = await error.context.clone().json().catch(() => null)
+      if (payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string') {
+        const messages: Record<string, string> = {
+          account_created_signin_failed: 'A conta foi criada, mas não foi possível entrar. Tente fazer login.',
+          account_creation_failed: 'Não foi possível criar a conta. Verifique os dados e tente novamente.',
+          invalid_credentials: 'Nome/e-mail ou senha incorretos.',
+          invalid_display_name: 'Informe um nome de exibição válido.',
+          invalid_username: 'Use um nome com pelo menos 3 caracteres: letras, números, ponto, hífen ou sublinhado.',
+          password_too_short: 'Use uma senha com pelo menos 12 caracteres.',
+          rate_limited: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+          server_configuration: 'A autenticação ainda não foi configurada no servidor.',
+          username_unavailable: 'Esse nome de usuário já está em uso. Escolha outro.',
+        }
+        return messages[payload.error] ?? 'Não foi possível concluir. Tente novamente.'
+      }
+    }
+    return error instanceof Error ? error.message : 'Não foi possível concluir. Tente novamente.'
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setMessage('')
@@ -42,22 +65,45 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
       setErrorMessage('As senhas não conferem.')
       return
     }
+    if ((mode === 'sign-up' || mode === 'update-password') && password.length < 12) {
+      setErrorMessage('Use uma senha com pelo menos 12 caracteres.')
+      return
+    }
 
     setSubmitting(true)
     try {
       if (mode === 'sign-in') {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
-        if (error) throw error
-      } else if (mode === 'sign-up') {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { data: { display_name: displayName.trim() } },
-        })
-        if (error) throw error
-        if (!data.session) {
-          setMessage('Cadastro criado. Confira seu e-mail para confirmar a conta e depois entre.')
+        if (identifier.trim().includes('@')) {
+          const { error } = await supabase.auth.signInWithPassword({ email: identifier.trim(), password })
+          if (error) throw error
+        } else {
+          const { data, error } = await supabase.functions.invoke<{ access_token: string; refresh_token: string }>('username-auth', {
+            body: { action: 'sign-in', username: identifier.trim(), password },
+          })
+          if (error) throw new Error(await functionErrorMessage(error))
+          if (!data?.access_token || !data.refresh_token) throw new Error('O servidor não retornou uma sessão válida.')
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: data.access_token,
+            refresh_token: data.refresh_token,
+          })
+          if (sessionError) throw sessionError
         }
+      } else if (mode === 'sign-up') {
+        const { data, error } = await supabase.functions.invoke<{ access_token: string; refresh_token: string }>('username-auth', {
+          body: {
+            action: 'sign-up',
+            displayName: displayName.trim(),
+            username,
+            password,
+          },
+        })
+        if (error) throw new Error(await functionErrorMessage(error))
+        if (!data?.access_token || !data.refresh_token) throw new Error('O servidor não retornou uma sessão válida.')
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: data.access_token,
+          refresh_token: data.refresh_token,
+        })
+        if (sessionError) throw sessionError
       } else if (mode === 'forgot-password') {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: new URL('/', location.origin).toString(),
@@ -74,7 +120,7 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
         onRecoveryComplete()
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Não foi possível concluir. Tente novamente.')
+      setErrorMessage(await functionErrorMessage(error))
     } finally {
       setSubmitting(false)
     }
@@ -93,22 +139,26 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
     : mode === 'sign-up' ? 'Crie sua conta'
       : mode === 'forgot-password' ? 'Recupere sua senha'
         : 'Crie uma nova senha'
-
   return <main className="auth-page">
     <section className="auth-card" aria-labelledby="auth-title">
       <div className="auth-brand"><span className="brand-mark">P.</span><span>PRANCHETAGEM</span></div>
       <p className="eyebrow">{isRecovery ? 'RECUPERAÇÃO DE CONTA' : 'SUA PRANCHETA DE CAMPO'}</p>
       <h1 id="auth-title">{title}</h1>
-      <p className="auth-intro">{mode === 'sign-in' ? 'Acesse suas partidas e organize seu próximo jogo.'
-        : mode === 'sign-up' ? 'Cadastre-se para começar a usar sua prancheta.'
+      <p className="auth-intro">{mode === 'sign-in' ? 'Entre com seu nome de usuário ou e-mail.'
+        : mode === 'sign-up' ? 'Crie um acesso por nome e senha. Você pode associar um e-mail depois.'
           : mode === 'forgot-password' ? 'Informe seu e-mail e enviaremos instruções para redefinir a senha.'
             : 'Escolha uma senha nova para proteger sua conta.'}</p>
 
       <form className="auth-form" onSubmit={(event) => void submit(event)}>
-        {mode === 'sign-up' && <label className="field-label">Nome de exibição<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={40} required /></label>}
-        {mode !== 'update-password' && <label className="field-label">E-mail<span className="auth-input-wrap"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></span></label>}
-        {mode !== 'forgot-password' && <label className="field-label">{isRecovery ? 'Nova senha' : 'Senha'}<span className="auth-input-wrap"><KeyRound size={17} /><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={isRecovery ? 'new-password' : mode === 'sign-up' ? 'new-password' : 'current-password'} minLength={8} required /></span>{mode !== 'sign-in' && <small className="auth-hint">Use pelo menos 8 caracteres.</small>}</label>}
-        {isRecovery && <label className="field-label">Confirme a nova senha<span className="auth-input-wrap"><KeyRound size={17} /><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required /></span></label>}
+            {mode === 'sign-up' && <>
+              <label className="field-label">Nome de exibição<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={40} required /></label>
+              <label className="field-label">Nome de usuário<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" maxLength={40} required /><small className="auth-hint">Pode usar seu nome; espaços viram pontos. Escolha um identificador único.</small></label>
+            </>}
+            {mode === 'sign-in' && <label className="field-label">Nome de usuário ou e-mail<span className="auth-input-wrap"><Mail size={17} /><input type="text" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required /></span></label>}
+            {mode === 'forgot-password' && <label className="field-label">E-mail associado à conta<span className="auth-input-wrap"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></span><small className="auth-hint">Contas sem e-mail associado não podem recuperar a senha.</small></label>}
+            {mode !== 'forgot-password' && <label className="field-label">{isRecovery ? 'Nova senha' : 'Senha'}<span className="auth-input-wrap"><KeyRound size={17} /><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={isRecovery ? 'new-password' : mode === 'sign-up' ? 'new-password' : 'current-password'} minLength={mode === 'sign-in' ? 1 : 12} required /></span>{mode !== 'sign-in' && <small className="auth-hint">Use pelo menos 12 caracteres.</small>}</label>}
+            {mode === 'sign-up' && <p className="auth-hint">Você poderá associar um e-mail depois. Sem e-mail, não há recuperação de senha.</p>}
+            {isRecovery && <label className="field-label">Confirme a nova senha<span className="auth-input-wrap"><KeyRound size={17} /><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={12} required /></span></label>}
         {message && <p className="auth-message" role="status"><Check size={17} />{message}</p>}
         {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
         <button className="primary-button auth-submit" type="submit" disabled={submitting}>{submitting ? 'Aguarde…' : mode === 'sign-in' ? 'Entrar' : mode === 'sign-up' ? 'Criar conta' : mode === 'forgot-password' ? 'Enviar link de recuperação' : 'Salvar nova senha'}<ArrowRight size={17} /></button>

@@ -64,6 +64,7 @@ function App() {
   const [watchStatus, setWatchStatus] = useState<ShareStatus | 'idle'>('idle')
   const [profileName, setProfileName] = useState('')
   const [profileNameDraft, setProfileNameDraft] = useState(profileName)
+  const [profileUsername, setProfileUsername] = useState('')
   const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
   const hostShare = useRef<Awaited<ReturnType<typeof startMatchShare>> | null>(null)
 
@@ -135,6 +136,7 @@ function App() {
       if (!active) return
       setProfileName(profile.display_name)
       setProfileNameDraft(profile.display_name)
+      setProfileUsername(profile.username ?? '')
     }).catch((error: unknown) => {
       if (active) setToast(error instanceof Error ? error.message : 'Não foi possível carregar o perfil.')
     })
@@ -409,6 +411,7 @@ function App() {
       const profile = await saveCurrentProfile(profileNameDraft)
       setProfileName(profile.display_name)
       setProfileNameDraft(profile.display_name)
+      setProfileUsername(profile.username ?? '')
       setToast('Perfil atualizado.')
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Não foi possível salvar o perfil.')
@@ -425,6 +428,7 @@ function App() {
     }
     setPasswordRecovery(false)
     setProfileName('')
+    setProfileUsername('')
     setMatches([])
     setMatch(null)
     setView('home')
@@ -537,7 +541,7 @@ function App() {
           ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
           : <ShareWaiting status={watchStatus} onLeave={leaveWatch} />)}
         {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onOpen={openMatch} matches={matches} />}
-        {view === 'profile' && session && <ProfilePage name={profileNameDraft} email={session.user.email ?? ''} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
+        {view === 'profile' && session && <ProfilePage name={profileNameDraft} username={profileUsername} email={session.user.email ?? ''} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
       </main>
 
       <AppNavigation mode="floating" current={activeSection} onNavigate={navigate} />
@@ -582,8 +586,9 @@ function AppNavigation({ mode, current, onNavigate }: {
   </nav>
 }
 
-function ProfilePage({ name, email, onNameChange, onSave, onSignOut, onUpgrade }: {
+function ProfilePage({ name, username, email, onNameChange, onSave, onSignOut, onUpgrade }: {
   name: string
+  username: string
   email: string
   onNameChange: (name: string) => void
   onSave: (event: FormEvent) => void
@@ -591,6 +596,33 @@ function ProfilePage({ name, email, onNameChange, onSave, onSignOut, onUpgrade }
   onUpgrade: () => void
 }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'P'
+  const [emailToLink, setEmailToLink] = useState('')
+  const [emailMessage, setEmailMessage] = useState('')
+  const [emailError, setEmailError] = useState('')
+  const [linkingEmail, setLinkingEmail] = useState(false)
+  const hasLinkedEmail = Boolean(email && !email.toLowerCase().endsWith('@accounts.pranchetagem.invalid'))
+
+  const linkEmail = async (event: FormEvent) => {
+    event.preventDefault()
+    setEmailMessage('')
+    setEmailError('')
+    if (!supabase) {
+      setEmailError('O serviço de autenticação não está configurado.')
+      return
+    }
+
+    setLinkingEmail(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ email: emailToLink.trim() })
+      if (error) throw error
+      setEmailMessage('Enviamos um link de confirmação. Seu e-mail será associado depois que você confirmar.')
+      setEmailToLink('')
+    } catch (error) {
+      setEmailError(error instanceof Error ? error.message : 'Não foi possível associar o e-mail. Tente novamente.')
+    } finally {
+      setLinkingEmail(false)
+    }
+  }
 
   return <section className="profile-view">
     <div className="profile-heading"><div><p className="eyebrow">CONTA E PREFERÊNCIAS</p><h1>Meu perfil</h1></div><span className="profile-tier"><span />Plano gratuito</span></div>
@@ -610,9 +642,16 @@ function ProfilePage({ name, email, onNameChange, onSave, onSignOut, onUpgrade }
         <button type="button" className="secondary-button" onClick={onUpgrade}>Ver planos</button>
       </div>
       <div className="profile-account-card">
-        <div><strong>Conta conectada</strong><p>{email}</p></div>
+        <div><strong>Nome de usuário</strong><p>{username ? `@${username}` : 'Não definido'}</p></div>
+        <div><strong>{hasLinkedEmail ? 'E-mail associado' : 'Sem e-mail associado'}</strong><p>{hasLinkedEmail ? email : 'Associe um e-mail para recuperar sua senha.'}</p></div>
         <button type="button" className="secondary-button" onClick={onSignOut}>Sair</button>
       </div>
+      {!hasLinkedEmail && <form className="profile-email-link" onSubmit={(event) => void linkEmail(event)}>
+        <label className="field-label">Associar e-mail<input type="email" value={emailToLink} onChange={(event) => setEmailToLink(event.target.value)} autoComplete="email" required /></label>
+        {emailMessage && <p className="auth-message" role="status">{emailMessage}</p>}
+        {emailError && <p className="auth-error" role="alert">{emailError}</p>}
+        <button type="submit" className="secondary-button" disabled={linkingEmail}>{linkingEmail ? 'Enviando…' : 'Enviar confirmação'}</button>
+      </form>}
     </section>
   </section>
 }
