@@ -19,6 +19,18 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function readKeyMap(name: string): JsonRecord | null {
+  const raw = Deno.env.get(name)
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (isRecord(parsed)) return parsed
+  } catch {
+    console.error(`username-auth environment variable ${name} is not valid JSON`)
+  }
+  return null
+}
+
 function normalizedUsername(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const username = value
@@ -32,11 +44,24 @@ function normalizedUsername(value: unknown): string | null {
 
 function configuration() {
   const url = Deno.env.get('SUPABASE_URL')
+  const secretKeys = readKeyMap('SUPABASE_SECRET_KEYS')
+  const publishableKeys = readKeyMap('SUPABASE_PUBLISHABLE_KEYS')
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  const publicKeys = [Deno.env.get('SUPABASE_ANON_KEY'), Deno.env.get('SUPABASE_PUBLISHABLE_KEY')]
+    ?? (typeof secretKeys?.default === 'string' ? secretKeys.default : undefined)
+  const publicKeys = [
+    Deno.env.get('SUPABASE_ANON_KEY'),
+    Deno.env.get('SUPABASE_PUBLISHABLE_KEY'),
+    ...Object.values(publishableKeys ?? {}).filter((key): key is string => typeof key === 'string'),
+  ]
     .filter((key): key is string => Boolean(key))
   const rateSecret = Deno.env.get('RATE_LIMIT_HMAC_KEY')
+  const missing: string[] = []
+  if (!url) missing.push('SUPABASE_URL')
+  if (!serviceKey) missing.push('SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEYS.default')
+  if (!publicKeys.length) missing.push('SUPABASE_ANON_KEY, SUPABASE_PUBLISHABLE_KEY, or SUPABASE_PUBLISHABLE_KEYS')
+  if (!rateSecret || rateSecret.length < 32) missing.push('RATE_LIMIT_HMAC_KEY (at least 32 characters)')
   if (!url || !serviceKey || !publicKeys.length || !rateSecret || rateSecret.length < 32) {
+    console.error('username-auth configuration is missing:', missing.join(', '))
     throw new AuthError(503, 'server_configuration')
   }
   return { url, serviceKey, publicKeys, rateSecret }
@@ -148,6 +173,26 @@ async function adminRequest(
   })
 }
 
+async function safeAuthErrorDetails(response: Response): Promise<string> {
+  let payload: unknown
+  try {
+    payload = await response.clone().json()
+  } catch {
+    return 'unreadable_error_response'
+  }
+  if (!isRecord(payload)) return 'unknown_error_response'
+
+  const code = typeof payload.code === 'string' ? payload.code : ''
+  const message = typeof payload.message === 'string'
+    ? payload.message
+    : typeof payload.msg === 'string' ? payload.msg : ''
+  const safeMessage = message
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/[\r\n]+/g, ' ')
+    .slice(0, 200)
+  return [code, safeMessage].filter(Boolean).join(': ') || 'unknown_error_response'
+}
+
 async function getProfileId(username: string, config: ReturnType<typeof configuration>): Promise<string | null> {
   const query = new URLSearchParams({ username: `eq.${username}`, select: 'id', limit: '1' })
   const result = await fetch(`${config.url}/rest/v1/profiles?${query}`, {
@@ -160,6 +205,65 @@ async function getProfileId(username: string, config: ReturnType<typeof configur
   const rows: unknown = await result.json()
   if (!Array.isArray(rows) || !rows.length || !isRecord(rows[0]) || typeof rows[0].id !== 'string') return null
   return rows[0].id
+}
+
+async function getCreatedUserId(response: Response): Promise<string> {
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    throw new AuthError(503, 'account_creation_failed')
+  }
+  if (!isRecord(payload)) throw new AuthError(503, 'account_creation_failed')
+  const user = isRecord(payload.user) ? payload.user : payload
+  if (typeof user.id !== 'string') throw new AuthError(503, 'account_creation_failed')
+  return user.id
+}
+
+async function setProfileUsername(
+  userId: string,
+  username: string,
+  config: ReturnType<typeof configuration>,
+): Promise<void> {
+  const query = new URLSearchParams({
+    id: `eq.${userId}`,
+    username: 'is.null',
+    select: 'id',
+  })
+  const result = await fetch(`${config.url}/rest/v1/profiles?${query}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: config.serviceKey,
+      Authorization: `Bearer ${config.serviceKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    body: JSON.stringify({ username }),
+  })
+  if (result.status === 409) throw new AuthError(409, 'username_unavailable')
+  if (!result.ok) {
+    console.error('username-auth profile finalization failed with status', result.status)
+    throw new AuthError(503, 'account_finalization_failed')
+  }
+  let rows: unknown
+  try {
+    rows = await result.json()
+  } catch {
+    throw new AuthError(503, 'account_finalization_failed')
+  }
+  if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0]) || rows[0].id !== userId) {
+    throw new AuthError(503, 'account_finalization_failed')
+  }
+}
+
+async function deleteAuthUser(userId: string, config: ReturnType<typeof configuration>): Promise<void> {
+  const result = await adminRequest(`users/${encodeURIComponent(userId)}`, config, { method: 'DELETE' })
+  if (!result.ok) {
+    console.error('username-auth failed to remove an incomplete account', {
+      status: result.status,
+      details: await safeAuthErrorDetails(result),
+    })
+  }
 }
 
 async function getAuthEmail(userId: string, config: ReturnType<typeof configuration>): Promise<string | null> {
@@ -216,22 +320,62 @@ async function createAccount(
   if (await getProfileId(username, config)) throw new AuthError(409, 'username_unavailable')
 
   const email = `${username}@${PLACEHOLDER_EMAIL_DOMAIN}`
+  const bootstrapEmail = `username-auth-${crypto.randomUUID()}@bootstrap.pranchetagem.invalid`
   const created = await adminRequest('users', config, {
     method: 'POST',
     body: JSON.stringify({
-      email,
+      email: bootstrapEmail,
       password,
       email_confirm: true,
       user_metadata: { display_name: displayName, username },
-      app_metadata: { username_auth: true },
     }),
   })
   if (!created.ok) {
     if (created.status === 409 || created.status === 422) {
       if (await getProfileId(username, config)) throw new AuthError(409, 'username_unavailable')
     }
-    console.error('username-auth account creation failed with status', created.status)
+    console.error('username-auth account creation failed', {
+      status: created.status,
+      details: await safeAuthErrorDetails(created),
+    })
     throw new AuthError(400, 'account_creation_failed')
+  }
+
+  let userId: string
+  try {
+    userId = await getCreatedUserId(created)
+  } catch (error) {
+    console.error('username-auth created account response did not contain a user id')
+    throw error
+  }
+  try {
+    const finalized = await adminRequest(`users/${encodeURIComponent(userId)}`, config, {
+      method: 'PUT',
+      body: JSON.stringify({
+        email,
+        email_confirm: true,
+        app_metadata: { provider: 'email', providers: ['email'], username_auth: true },
+      }),
+    })
+    if (!finalized.ok) {
+      console.error('username-auth account finalization failed', {
+        status: finalized.status,
+        details: await safeAuthErrorDetails(finalized),
+      })
+      if (finalized.status === 409 || finalized.status === 422) {
+        throw new AuthError(409, 'username_unavailable')
+      }
+      throw new AuthError(503, 'account_finalization_failed')
+    }
+
+    await setProfileUsername(userId, username, config)
+  } catch (error) {
+    try {
+      await deleteAuthUser(userId, config)
+    } catch {
+      console.error('username-auth cleanup request failed for an incomplete account')
+    }
+    throw error
   }
 
   const session = await createAuthSession(email, password, publicKey, config)

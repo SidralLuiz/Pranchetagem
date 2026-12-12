@@ -18,6 +18,7 @@ function pathFor(points: Point[]): string {
 
 export function TacticalBoard({
   match,
+  isPro = false,
   onPlayerMove,
   onMarksChange,
   onImportRoster,
@@ -27,6 +28,7 @@ export function TacticalBoard({
   readOnly = false,
 }: {
   match: Match
+  isPro?: boolean
   onPlayerMove: (teamId: string, playerId: string, x: number, y: number) => void
   onMarksChange: (marks: BoardMark[]) => void
   onImportRoster: () => void
@@ -122,16 +124,16 @@ export function TacticalBoard({
 
   return <div className="tactical-board">
     {!readOnly && <div className="board-toolbar" aria-label="Ferramentas da prancheta">
-      <div className="board-tool-group">{tools.map(({ id, label, icon: Icon, pro }) => <button type="button" className={`board-tool ${tool === id ? 'selected' : ''} ${pro ? 'board-pro-action' : ''}`} key={id} aria-label={pro ? `${label} (Pro)` : label} aria-pressed={!pro && tool === id} title={pro ? `${label} · Pro` : label} onClick={() => pro ? onProAction(label) : setTool(id)}><Icon size={18} />{pro && <LockKeyhole className="board-lock" size={11} />}</button>)}</div>
+      <div className="board-tool-group">{tools.map(({ id, label, icon: Icon, pro }) => <button type="button" className={`board-tool ${tool === id ? 'selected' : ''} ${pro && !isPro ? 'board-pro-action' : ''}`} key={id} aria-label={pro && !isPro ? `${label} (Pro)` : label} aria-pressed={tool === id} title={pro && !isPro ? `${label} · Pro` : label} onClick={() => pro && !isPro ? onProAction(label) : setTool(id)}><Icon size={18} />{pro && !isPro && <LockKeyhole className="board-lock" size={11} />}</button>)}</div>
       <span className="board-toolbar-divider" />
       <button type="button" className="board-tool board-pro-action" aria-label="Desfazer (Pro)" title="Desfazer · Pro" onClick={() => onProAction('Desfazer e refazer')}><Undo2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
       <button type="button" className="board-tool board-pro-action" aria-label="Refazer (Pro)" title="Refazer · Pro" onClick={() => onProAction('Desfazer e refazer')}><Redo2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
       <div className="board-colors" aria-label="Cor do desenho">{colors.map((item) => <button type="button" key={item} className={`board-color ${color === item ? 'selected' : ''}`} aria-label={`Usar cor ${item}`} aria-pressed={color === item} style={{ backgroundColor: item }} onClick={() => setColor(item)} />)}</div>
-      <button type="button" className="board-tool board-destructive board-pro-action" aria-label="Limpar desenhos (Pro)" title="Limpar desenhos · Pro" onClick={() => onProAction('Limpar desenhos')}><Trash2 size={18} /><LockKeyhole className="board-lock" size={11} /></button>
+      <button type="button" className={`board-tool board-destructive ${isPro ? '' : 'board-pro-action'}`} aria-label={isPro ? 'Limpar desenhos' : 'Limpar desenhos (Pro)'} title={isPro ? 'Limpar desenhos' : 'Limpar desenhos · Pro'} onClick={() => isPro ? commitMarks([]) : onProAction('Limpar desenhos')}><Trash2 size={18} />{!isPro && <LockKeyhole className="board-lock" size={11} />}</button>
       <button type="button" className="board-tool" aria-label="Resetar posições" title="Resetar posições" onClick={onResetPositions}><RotateCcw size={18} /></button>
       <span className="board-toolbar-divider" />
-      <button type="button" className="board-action premium-board-action" onClick={onSubstitute}><Replace size={17} /><span>Substituir</span><LockKeyhole size={12} /></button>
-      <button type="button" className="board-action premium-board-action" onClick={onImportRoster}><FileUp size={17} /><span>Escalação</span><LockKeyhole size={12} /></button>
+      <button type="button" className={`board-action ${isPro ? '' : 'premium-board-action'}`} onClick={onSubstitute}><Replace size={17} /><span>Substituir</span>{!isPro && <LockKeyhole size={12} />}</button>
+      <button type="button" className={`board-action ${isPro ? '' : 'premium-board-action'}`} onClick={onImportRoster}><FileUp size={17} /><span>Escalação</span>{!isPro && <LockKeyhole size={12} />}</button>
     </div>}
 
     <div ref={pitchRef} className={`pitch ${match.sport} board-tool-${tool}`} onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={endPointer} onPointerCancel={endPointer}>
