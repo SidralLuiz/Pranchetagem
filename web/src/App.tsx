@@ -65,6 +65,8 @@ function App() {
   const [profileName, setProfileName] = useState('')
   const [profileNameDraft, setProfileNameDraft] = useState(profileName)
   const [profileUsername, setProfileUsername] = useState('')
+  const [isPro, setIsPro] = useState(false)
+  const [proStatusUserId, setProStatusUserId] = useState<string | null>(null)
   const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
   const hostShare = useRef<Awaited<ReturnType<typeof startMatchShare>> | null>(null)
 
@@ -128,6 +130,29 @@ function App() {
     })
     return () => { active = false }
   }, [authReady, session?.user.id, watchId])
+
+  useEffect(() => {
+    if (!session) {
+      setIsPro(false)
+      setProStatusUserId(null)
+      return
+    }
+
+    let active = true
+    setProStatusUserId(null)
+    const userId = session.user.id
+    void loadCurrentProfile().then((profile) => {
+      if (!active) return
+      setIsPro(profile.is_pro)
+      setProStatusUserId(userId)
+    }).catch((error: unknown) => {
+      if (!active) return
+      setIsPro(false)
+      setProStatusUserId(userId)
+      setToast(error instanceof Error ? error.message : 'Não foi possível verificar seu plano.')
+    })
+    return () => { active = false }
+  }, [session?.user.id])
 
   useEffect(() => {
     if (view !== 'profile' || !session) return
@@ -398,11 +423,30 @@ function App() {
       return
     }
     if (section === 'scenarios') {
-      setProDialogFeature('Cenários táticos')
+      if (isPro) setToast('Cenários táticos ainda estão em desenvolvimento.')
+      else setProDialogFeature('Cenários táticos')
       return
     }
     setProfileNameDraft(profileName)
     setView('profile')
+  }
+
+  const requestProAction = (feature: string) => {
+    if (isPro) {
+      setToast(`${feature} ainda não está disponível.`)
+      return
+    }
+    setProDialogFeature(feature)
+  }
+
+  const openRosterImport = () => {
+    if (isPro) setRosterImportOpen(true)
+    else requestProAction('Importar escalações')
+  }
+
+  const openSubstitution = () => {
+    if (isPro) beginEvent('substitution')
+    else requestProAction('Substituir peças na prancheta')
   }
 
   const saveProfile = async (event: FormEvent) => {
@@ -412,6 +456,7 @@ function App() {
       setProfileName(profile.display_name)
       setProfileNameDraft(profile.display_name)
       setProfileUsername(profile.username ?? '')
+      setIsPro(profile.is_pro)
       setToast('Perfil atualizado.')
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Não foi possível salvar o perfil.')
@@ -429,6 +474,8 @@ function App() {
     setPasswordRecovery(false)
     setProfileName('')
     setProfileUsername('')
+    setIsPro(false)
+    setProStatusUserId(null)
     setMatches([])
     setMatch(null)
     setView('home')
@@ -521,7 +568,9 @@ function App() {
   if (!watchId && (!session || passwordRecovery)) {
     return <AuthScreen recoveryMode={passwordRecovery} onRecoveryComplete={() => setPasswordRecovery(false)} />
   }
-  if (loading) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Preparando a prancheta</span></div>
+  if (loading || (!watchId && session && proStatusUserId !== session.user.id)) {
+    return <div className="boot-screen"><span className="boot-mark">P.</span><span>Preparando a prancheta</span></div>
+  }
 
   const activeSection: NavigationSection = view === 'profile' ? 'profile' : view === 'match' ? 'board' : 'matches'
 
@@ -529,22 +578,22 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <button className="brand" onClick={() => { if (hostShare.current) stopSharing(); setView('home') }} aria-label="Início"><span className="brand-mark">P.</span><span>PRANCHETAGEM</span></button>
-        <AppNavigation mode="desktop" current={activeSection} onNavigate={navigate} />
+        <AppNavigation mode="desktop" current={activeSection} onNavigate={navigate} isPro={isPro} />
         <div className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite" aria-label={online ? 'Conectado' : 'Sem conexão'} title={online ? 'Conectado' : 'Sem conexão'}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Online' : 'Offline'}</span></div>
       </header>
 
       <main className="page-content">
         {view === 'home' && <Home matches={matches} onNew={newMatch} onOpen={openMatch} />}
         {view === 'create' && <CreateMatch sport={sport} home={homeDraft} away={awayDraft} onSport={resetDrafts} onChange={updateDraft} onLogo={selectLogo} onSubmit={createMatch} onCancel={() => setView('home')} />}
-        {view === 'match' && match && <LiveMatch match={match} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onShare={openShareDialog} shareStatus={shareStatus} onImportRoster={() => setProDialogFeature('Importar escalações')} onProAction={setProDialogFeature} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
+        {view === 'match' && match && <LiveMatch match={match} isPro={isPro} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onShare={openShareDialog} shareStatus={shareStatus} onImportRoster={openRosterImport} onSubstitute={openSubstitution} onProAction={requestProAction} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
         {view === 'watch' && (watchMatch
-          ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
+          ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onSubstitute={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
           : <ShareWaiting status={watchStatus} onLeave={leaveWatch} />)}
         {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onOpen={openMatch} matches={matches} />}
-        {view === 'profile' && session && <ProfilePage name={profileNameDraft} username={profileUsername} email={session.user.email ?? ''} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => setProDialogFeature('Pranchetagem Pro')} />}
+        {view === 'profile' && session && <ProfilePage name={profileNameDraft} username={profileUsername} email={session.user.email ?? ''} isPro={isPro} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => requestProAction('Pranchetagem Pro')} />}
       </main>
 
-      <AppNavigation mode="floating" current={activeSection} onNavigate={navigate} />
+      <AppNavigation mode="floating" current={activeSection} onNavigate={navigate} isPro={isPro} />
       {eventKind && match && <EventDialog kind={eventKind} match={match} teamId={eventTeamId} playerId={eventPlayerId} outgoingId={outgoingPlayerId} incomingId={incomingPlayerId} onTeam={(id) => {
         const selected = match.teams.find((team) => team.id === id)
         setEventTeamId(id)
@@ -559,15 +608,16 @@ function App() {
   )
 }
 
-function AppNavigation({ mode, current, onNavigate }: {
+function AppNavigation({ mode, current, onNavigate, isPro }: {
   mode: 'desktop' | 'floating'
   current: NavigationSection
   onNavigate: (section: NavigationSection) => void
+  isPro: boolean
 }) {
   const sections: Array<{ id: NavigationSection; label: string; icon: typeof HomeIcon; locked?: boolean }> = [
     { id: 'matches', label: 'Partidas', icon: HomeIcon },
     { id: 'board', label: 'Prancheta', icon: BarChart3 },
-    { id: 'scenarios', label: 'Cenários', icon: Sparkles, locked: true },
+    { id: 'scenarios', label: 'Cenários', icon: Sparkles, locked: !isPro },
     { id: 'profile', label: 'Perfil', icon: UserRound },
   ]
 
@@ -586,10 +636,11 @@ function AppNavigation({ mode, current, onNavigate }: {
   </nav>
 }
 
-function ProfilePage({ name, username, email, onNameChange, onSave, onSignOut, onUpgrade }: {
+function ProfilePage({ name, username, email, isPro, onNameChange, onSave, onSignOut, onUpgrade }: {
   name: string
   username: string
   email: string
+  isPro: boolean
   onNameChange: (name: string) => void
   onSave: (event: FormEvent) => void
   onSignOut: () => void
@@ -600,7 +651,12 @@ function ProfilePage({ name, username, email, onNameChange, onSave, onSignOut, o
   const [emailMessage, setEmailMessage] = useState('')
   const [emailError, setEmailError] = useState('')
   const [linkingEmail, setLinkingEmail] = useState(false)
-  const hasLinkedEmail = Boolean(email && !email.toLowerCase().endsWith('@accounts.pranchetagem.invalid'))
+  const normalizedEmail = email.toLowerCase()
+  const hasLinkedEmail = Boolean(
+    email &&
+    !normalizedEmail.endsWith('@accounts.pranchetagem.invalid') &&
+    !normalizedEmail.endsWith('@bootstrap.pranchetagem.invalid')
+  )
 
   const linkEmail = async (event: FormEvent) => {
     event.preventDefault()
@@ -625,7 +681,7 @@ function ProfilePage({ name, username, email, onNameChange, onSave, onSignOut, o
   }
 
   return <section className="profile-view">
-    <div className="profile-heading"><div><p className="eyebrow">CONTA E PREFERÊNCIAS</p><h1>Meu perfil</h1></div><span className="profile-tier"><span />Plano gratuito</span></div>
+    <div className="profile-heading"><div><p className="eyebrow">CONTA E PREFERÊNCIAS</p><h1>Meu perfil</h1></div><span className="profile-tier"><span />{isPro ? 'Plano Pro ativo' : 'Plano gratuito'}</span></div>
     <form className="profile-card" onSubmit={onSave}>
       <div className="profile-avatar" aria-hidden="true">{initials}</div>
       <div className="profile-name-fields">
@@ -638,8 +694,8 @@ function ProfilePage({ name, username, email, onNameChange, onSave, onSignOut, o
       <div className="section-heading"><h2>Seu plano</h2><span>RECURSOS</span></div>
       <div className="profile-plan-card">
         <div className="plan-icon"><Sparkles size={20} /></div>
-        <div><strong>Pranchetagem Pro</strong><p>Ferramentas avançadas, importação de escalações e cenários táticos.</p></div>
-        <button type="button" className="secondary-button" onClick={onUpgrade}>Ver planos</button>
+        <div><strong>{isPro ? 'Pranchetagem Pro ativo' : 'Pranchetagem Pro'}</strong><p>{isPro ? 'Seu acesso Pro está ativado.' : 'Ferramentas avançadas, importação de escalações e cenários táticos.'}</p></div>
+        {!isPro && <button type="button" className="secondary-button" onClick={onUpgrade}>Ver planos</button>}
       </div>
       <div className="profile-account-card">
         <div><strong>Nome de usuário</strong><p>{username ? `@${username}` : 'Não definido'}</p></div>
@@ -710,8 +766,9 @@ function TeamFields({ side, label, draft, sport, onChange, onLogo }: {
   </fieldset>
 }
 
-function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare, shareStatus, onImportRoster, onProAction, onResetPositions, onPlayerMove, onMarksChange }: {
+function LiveMatch({ match, isPro = false, onEvent, onFinish, onHome, readOnly = false, onShare, shareStatus, onImportRoster, onSubstitute, onProAction, onResetPositions, onPlayerMove, onMarksChange }: {
   match: Match
+  isPro?: boolean
   onEvent: (kind: EventKind) => void
   onFinish: () => void
   onHome: () => void
@@ -719,6 +776,7 @@ function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare
   onShare: () => void
   shareStatus: ShareStatus | 'idle'
   onImportRoster: () => void
+  onSubstitute: () => void
   onProAction: (feature: string) => void
   onResetPositions: () => void
   onPlayerMove: (teamId: string, playerId: string, x: number, y: number) => void
@@ -728,7 +786,7 @@ function LiveMatch({ match, onEvent, onFinish, onHome, readOnly = false, onShare
   const actions: Record<EventKind, typeof Goal> = { goal: Goal, yellow: Shield, red: Shield, foul: CircleHelp, penalty: Goal, substitution: RotateCcw }
   return <section className="live-view"><div className="live-topline"><button className="back-button" onClick={onHome}><ArrowLeft size={17} />Partidas</button><span className="live-pill"><span />{readOnly ? 'ACOMPANHANDO AO VIVO' : 'PARTIDA AO VIVO'}</span><span className="sport-tag">{sportNames[match.sport]}</span>{!readOnly && <button className="share-button" onClick={onShare}><Share2 size={17} /><span>{shareStatus === 'connected' ? 'Link ativo' : 'Compartilhar'}</span></button>}</div>
     <div className="scoreboard"><TeamScore team={homeTeam} score={scoreFor(match, homeTeam.id)} /><div className="score-center"><span className="score-value">{scoreFor(match, homeTeam.id)}<i>:</i>{scoreFor(match, awayTeam.id)}</span><span className="score-clock"><Clock3 size={14} />{formatTime(match.startedAt)} início</span></div><TeamScore team={awayTeam} score={scoreFor(match, awayTeam.id)} away /></div>
-    <div className="pitch-heading"><h2>Campo tático</h2><span>{readOnly ? 'VISUALIZAÇÃO AO VIVO' : 'ARRASTE PEÇAS · DESENHE JOGADAS'}</span></div><TacticalBoard match={match} readOnly={readOnly} onPlayerMove={onPlayerMove} onMarksChange={onMarksChange} onImportRoster={onImportRoster} onSubstitute={() => onProAction('Substituir peças na prancheta')} onResetPositions={onResetPositions} onProAction={onProAction} />
+    <div className="pitch-heading"><h2>Campo tático</h2><span>{readOnly ? 'VISUALIZAÇÃO AO VIVO' : 'ARRASTE PEÇAS · DESENHE JOGADAS'}</span></div><TacticalBoard match={match} isPro={isPro} readOnly={readOnly} onPlayerMove={onPlayerMove} onMarksChange={onMarksChange} onImportRoster={onImportRoster} onSubstitute={onSubstitute} onResetPositions={onResetPositions} onProAction={onProAction} />
     {!readOnly && <section className="event-controls"><div className="section-heading"><h2>Registrar evento</h2><span>{match.events.length} registrados</span></div><div className="event-buttons">{eventKinds.map((kind) => { const Icon = actions[kind]; return <button className={`event-action ${kind}`} onClick={() => onEvent(kind)} key={kind}><span className="event-icon"><Icon size={18} /></span><span>{eventLabels[kind]}</span></button> })}</div></section>}
     <Timeline events={match.events} compact />{!readOnly && <div className="finish-bar"><span>{match.events.length < 3 ? `${3 - match.events.length} eventos até o resumo` : 'Seu resumo está pronto'}</span><button className="finish-button" onClick={onFinish}><Flag size={16} />Encerrar jogo</button></div>}
   </section>
