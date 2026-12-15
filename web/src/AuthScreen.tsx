@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Check, KeyRound, Mail, ShieldCheck } from 'lucide-react'
 import { supabase } from './supabase'
+import { BrandMark } from './BrandMark'
 
 type AuthMode = 'sign-in' | 'sign-up' | 'forgot-password' | 'update-password'
 
-export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
+export function AuthScreen({ recoveryMode, initialMode = 'sign-in', onRecoveryComplete }: {
   recoveryMode: boolean
+  initialMode?: 'sign-in' | 'sign-up'
   onRecoveryComplete: () => void
 }) {
-  const [mode, setMode] = useState<AuthMode>(recoveryMode ? 'update-password' : 'sign-in')
+  const [mode, setMode] = useState<AuthMode>(recoveryMode ? 'update-password' : initialMode)
   const [displayName, setDisplayName] = useState('')
   const [username, setUsername] = useState('')
   const [identifier, setIdentifier] = useState('')
@@ -106,7 +108,7 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
         if (sessionError) throw sessionError
       } else if (mode === 'forgot-password') {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: new URL('/', location.origin).toString(),
+          redirectTo: new URL('/app', location.origin).toString(),
         })
         if (error) throw error
         setMessage('Se esse e-mail estiver cadastrado, enviaremos um link para redefinir a senha.')
@@ -128,7 +130,7 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
 
   if (!supabase) {
     return <main className="auth-page"><section className="auth-card auth-unconfigured">
-      <span className="brand-mark">P.</span><p className="eyebrow">PRANCHETAGEM</p>
+      <BrandMark /><p className="eyebrow">PRANCHETAGEM</p>
       <h1>Login indisponível</h1>
       <p>O serviço de autenticação ainda não foi configurado. Tente novamente mais tarde.</p>
     </section></main>
@@ -141,7 +143,7 @@ export function AuthScreen({ recoveryMode, onRecoveryComplete }: {
         : 'Crie uma nova senha'
   return <main className="auth-page">
     <section className="auth-card" aria-labelledby="auth-title">
-      <div className="auth-brand"><span className="brand-mark">P.</span><span>PRANCHETAGEM</span></div>
+      <div className="auth-brand"><BrandMark /><span>PRANCHETAGEM</span></div>
       <p className="eyebrow">{isRecovery ? 'RECUPERAÇÃO DE CONTA' : 'SUA PRANCHETA DE CAMPO'}</p>
       <h1 id="auth-title">{title}</h1>
       <p className="auth-intro">{mode === 'sign-in' ? 'Entre com seu nome de usuário ou e-mail.'

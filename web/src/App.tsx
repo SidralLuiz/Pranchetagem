@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  ArrowLeft, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3, Copy,
+  ArrowLeft, ArrowRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3,
   Flag, Goal, Home as HomeIcon, LockKeyhole, Plus, RotateCcw, Share2, Shield,
   Sparkles, UserRound, Wifi, WifiOff, X,
 } from 'lucide-react'
@@ -16,8 +16,10 @@ import { RosterImportDialog } from './RosterImportDialog'
 import { AuthScreen } from './AuthScreen'
 import type { ImportedPlayer } from './rosterImport'
 import { loadCurrentProfile, saveCurrentProfile } from './profile'
-import { joinMatchShare, startMatchShare, type ShareStatus } from './sharing'
+import { joinMatchShare, type ShareStatus } from './sharing'
 import { supabase } from './supabase'
+import { LandingPage } from './LandingPage'
+import { BrandMark } from './BrandMark'
 
 type View = 'home' | 'create' | 'match' | 'summary' | 'watch' | 'profile'
 type NavigationSection = 'matches' | 'board' | 'scenarios' | 'profile'
@@ -37,6 +39,8 @@ function sportIcon(sport: Sport): string {
 }
 
 function App() {
+  const isAppRoute = location.pathname.replace(/\/+$/, '') === '/app'
+  const authInitialMode = new URLSearchParams(location.search).get('auth') === 'signup' ? 'sign-up' : 'sign-in'
   const [matches, setMatches] = useState<Match[]>([])
   const [match, setMatch] = useState<Match | null>(null)
   const [view, setView] = useState<View>('home')
@@ -57,8 +61,6 @@ function App() {
   const [incomingPlayerId, setIncomingPlayerId] = useState('')
   const [rosterImportOpen, setRosterImportOpen] = useState(false)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
-  const [shareUrl, setShareUrl] = useState('')
-  const [shareStatus, setShareStatus] = useState<ShareStatus | 'idle'>('idle')
   const [watchId, setWatchId] = useState(() => new URLSearchParams(location.hash.slice(1)).get('watch'))
   const [watchMatch, setWatchMatch] = useState<Match | null>(null)
   const [watchStatus, setWatchStatus] = useState<ShareStatus | 'idle'>('idle')
@@ -68,8 +70,6 @@ function App() {
   const [isPro, setIsPro] = useState(false)
   const [proStatusUserId, setProStatusUserId] = useState<string | null>(null)
   const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
-  const hostShare = useRef<Awaited<ReturnType<typeof startMatchShare>> | null>(null)
-
   useEffect(() => {
     if (!supabase) {
       setAuthReady(true)
@@ -185,10 +185,10 @@ function App() {
   }, [watchId])
 
   useEffect(() => {
-    if (match) hostShare.current?.publish(match)
-  }, [match])
-
-  useEffect(() => () => { void hostShare.current?.close() }, [])
+    if (!isAppRoute && watchId) {
+      location.replace(`/app${location.search}${location.hash}`)
+    }
+  }, [isAppRoute, watchId])
 
   useEffect(() => {
     if (!toast) return
@@ -204,35 +204,8 @@ function App() {
     setMatches(await loadMatchesForUser(session.user.id))
   }
 
-  const stopSharing = () => {
-    void hostShare.current?.close()
-    hostShare.current = null
-    setShareUrl('')
-    setShareStatus('idle')
-    setShareDialogOpen(false)
-  }
-
   const openShareDialog = () => {
     setShareDialogOpen(true)
-    if (!match || hostShare.current) return
-    setShareStatus('connecting')
-    void startMatchShare(match, setShareStatus).then((connection) => {
-      hostShare.current = connection
-      setShareUrl(connection.url)
-    }).catch((error) => {
-      setShareStatus('error')
-      setToast(error instanceof Error ? error.message : 'Não foi possível iniciar o compartilhamento.')
-    })
-  }
-
-  const copyShareUrl = async () => {
-    if (!shareUrl) return
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-      setToast('Link copiado. Envie para quem vai acompanhar.')
-    } catch {
-      setToast('Não foi possível copiar o link neste navegador.')
-    }
   }
 
   const persistMatch = async (updated: Match) => {
@@ -302,7 +275,6 @@ function App() {
   }
 
   const openMatch = (selected: Match) => {
-    if (hostShare.current) stopSharing()
     setMatch(selected)
     setView(selected.status === 'finished' ? 'summary' : 'match')
   }
@@ -399,7 +371,6 @@ function App() {
   }
 
   const newMatch = () => {
-    if (hostShare.current) stopSharing()
     setMatch(null)
     setSport('football')
     setHomeDraft({ name: 'Meu time', color: teamColors[0], formation: '4-3-3', logo: '' })
@@ -465,7 +436,6 @@ function App() {
 
   const signOut = async () => {
     if (!supabase) return
-    if (hostShare.current) stopSharing()
     const { error } = await supabase.auth.signOut()
     if (error) {
       setToast(`Não foi possível sair: ${error.message}`)
@@ -564,9 +534,20 @@ function App() {
     setView('home')
   }
 
+  if (!isAppRoute && watchId) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Abrindo a partida compartilhada</span></div>
+  if (!isAppRoute) {
+    return <LandingPage
+      onSignIn={() => window.location.assign('/app?auth=login')}
+      onSignUp={() => window.location.assign('/app?auth=signup')}
+    />
+  }
   if (!watchId && !authReady) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Verificando sua sessão</span></div>
   if (!watchId && (!session || passwordRecovery)) {
-    return <AuthScreen recoveryMode={passwordRecovery} onRecoveryComplete={() => setPasswordRecovery(false)} />
+    return <AuthScreen
+      recoveryMode={passwordRecovery}
+      initialMode={authInitialMode}
+      onRecoveryComplete={() => setPasswordRecovery(false)}
+    />
   }
   if (loading || (!watchId && session && proStatusUserId !== session.user.id)) {
     return <div className="boot-screen"><span className="boot-mark">P.</span><span>Preparando a prancheta</span></div>
@@ -577,7 +558,7 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => { if (hostShare.current) stopSharing(); setView('home') }} aria-label="Início"><span className="brand-mark">P.</span><span>PRANCHETAGEM</span></button>
+        <button className="brand" onClick={() => setView('home')} aria-label="Início"><BrandMark /><span>PRANCHETAGEM</span></button>
         <AppNavigation mode="desktop" current={activeSection} onNavigate={navigate} isPro={isPro} />
         <div className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite" aria-label={online ? 'Conectado' : 'Sem conexão'} title={online ? 'Conectado' : 'Sem conexão'}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Online' : 'Offline'}</span></div>
       </header>
@@ -585,11 +566,11 @@ function App() {
       <main className="page-content">
         {view === 'home' && <Home matches={matches} onNew={newMatch} onOpen={openMatch} />}
         {view === 'create' && <CreateMatch sport={sport} home={homeDraft} away={awayDraft} onSport={resetDrafts} onChange={updateDraft} onLogo={selectLogo} onSubmit={createMatch} onCancel={() => setView('home')} />}
-        {view === 'match' && match && <LiveMatch match={match} isPro={isPro} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onShare={openShareDialog} shareStatus={shareStatus} onImportRoster={openRosterImport} onSubstitute={openSubstitution} onProAction={requestProAction} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
+        {view === 'match' && match && <LiveMatch match={match} isPro={isPro} onEvent={beginEvent} onFinish={() => void finishMatch()} onHome={() => setView('home')} onShare={openShareDialog} shareStatus="idle" onImportRoster={openRosterImport} onSubstitute={openSubstitution} onProAction={requestProAction} onResetPositions={resetPlayerPositions} onPlayerMove={updatePlayerPosition} onMarksChange={updateBoardMarks} />}
         {view === 'watch' && (watchMatch
           ? <LiveMatch match={watchMatch} readOnly onEvent={() => undefined} onFinish={() => undefined} onHome={leaveWatch} shareStatus={watchStatus} onShare={() => undefined} onImportRoster={() => undefined} onSubstitute={() => undefined} onProAction={() => undefined} onResetPositions={() => undefined} onPlayerMove={() => undefined} onMarksChange={() => undefined} />
           : <ShareWaiting status={watchStatus} onLeave={leaveWatch} />)}
-        {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => { if (hostShare.current) stopSharing(); setView('home') }} onOpen={openMatch} matches={matches} />}
+        {view === 'summary' && match && <Summary match={match} installPrompt={installPrompt} onInstall={() => void acceptInstall()} onInstallAccepted={trackInstallAccepted} onNew={newMatch} onHome={() => setView('home')} onOpen={openMatch} matches={matches} />}
         {view === 'profile' && session && <ProfilePage name={profileNameDraft} username={profileUsername} email={session.user.email ?? ''} isPro={isPro} onNameChange={setProfileNameDraft} onSave={(event) => void saveProfile(event)} onSignOut={() => void signOut()} onUpgrade={() => requestProAction('Pranchetagem Pro')} />}
       </main>
 
@@ -601,7 +582,7 @@ function App() {
         setIncomingPlayerId(selected?.players.find((player) => player.starter === false)?.id ?? '')
       }} onPlayer={setEventPlayerId} onOutgoing={setOutgoingPlayerId} onIncoming={setIncomingPlayerId} onSubmit={saveEvent} onClose={() => setEventKind(null)} />}
       {rosterImportOpen && match && <RosterImportDialog teams={match.teams} onClose={() => setRosterImportOpen(false)} onApply={applyRoster} />}
-      {shareDialogOpen && <ShareDialog url={shareUrl} status={shareStatus} onCopy={() => void copyShareUrl()} onClose={() => setShareDialogOpen(false)} onRetry={openShareDialog} onRevoke={stopSharing} />}
+      {shareDialogOpen && <ShareDialog onClose={() => setShareDialogOpen(false)} />}
       {proDialogFeature && <UpgradeDialog feature={proDialogFeature} onClose={() => setProDialogFeature(null)} />}
       {toast && <div className="toast" role="status"><Check size={17} />{toast}</div>}
     </div>
@@ -819,16 +800,8 @@ function ShareWaiting({ status, onLeave }: { status: ShareStatus | 'idle'; onLea
   return <section className="share-waiting"><span className="share-waiting-icon"><Share2 size={21} /></span><p className="eyebrow">PRANCHETAGEM · ACOMPANHAMENTO</p><h1>{failed ? 'Sessão indisponível.' : 'Conectando à partida.'}</h1><p>{failed ? 'Confira o link e a conexão. O organizador precisa manter a partida aberta.' : 'Aguardando o organizador compartilhar o estado atual.'}</p><button className="secondary-button" onClick={onLeave}><ArrowLeft size={17} />Voltar</button></section>
 }
 
-function ShareDialog({ url, status, onCopy, onClose, onRetry, onRevoke }: {
-  url: string
-  status: ShareStatus | 'idle'
-  onCopy: () => void
-  onClose: () => void
-  onRetry: () => void
-  onRevoke: () => void
-}) {
-  const failed = status === 'error'
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title"><div className="dialog-top"><span className="dialog-symbol"><Share2 size={20} /></span><button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={20} /></button></div><p className="eyebrow">LINK DE ACOMPANHAMENTO</p><h2 id="share-dialog-title">Compartilhar partida</h2><p className="share-explanation">Quem tiver este link acompanha placar, eventos e prancheta enquanto você mantém a partida aberta.</p>{url && <input className="share-url" readOnly value={url} aria-label="Link para compartilhar" />}{failed && <p className="share-error" role="alert">Conexão indisponível. Confira as variáveis Supabase e tente novamente.</p>}<div className="dialog-actions">{url && <button className="secondary-button revoke-share-button" onClick={onRevoke}>Revogar link</button>}<button className="secondary-button" onClick={onClose}>Fechar</button>{url ? <button className="primary-button" onClick={onCopy}><Copy size={17} />Copiar link</button> : <button className="primary-button" onClick={onRetry} disabled={status === 'connecting'}><Share2 size={17} />{status === 'connecting' ? 'Conectando...' : 'Tentar novamente'}</button>}</div></section></div>
+function ShareDialog({ onClose }: { onClose: () => void }) {
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title"><div className="dialog-top"><span className="dialog-symbol"><Share2 size={20} /></span><button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={20} /></button></div><p className="eyebrow">RECURSO EM DESENVOLVIMENTO</p><h2 id="share-dialog-title">Compartilhamento em breve.</h2><p className="share-explanation">Estamos preparando o link para acompanhar a partida ao vivo.</p><div className="dialog-actions"><button className="secondary-button" onClick={onClose}>Fechar</button></div></section></div>
 }
 
 function Summary({ match, installPrompt, onInstall, onInstallAccepted, onNew, onHome, onOpen, matches }: {

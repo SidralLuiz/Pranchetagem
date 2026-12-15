@@ -17,6 +17,7 @@ export default defineConfig({
         name: 'Pranchetagem',
         short_name: 'Pranchetagem',
         description: 'Placar e eventos de jogo, mesmo sem internet.',
+        start_url: '/app',
         theme_color: '#173f35',
         background_color: '#f5f4ed',
         display: 'standalone',
