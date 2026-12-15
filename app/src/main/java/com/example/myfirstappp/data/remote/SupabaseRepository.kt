@@ -63,12 +63,13 @@ object SupabaseRepository {
     }
 
     suspend fun saveMatchToCloud(match: Match, token: String? = null): Boolean {
+        if (token.isNullOrBlank()) return false
+
         return try {
             val jsonBody = json.encodeToString(match)
-            val bearerToken = token ?: SupabaseClient.SUPABASE_SERVICE_ROLE_KEY
             val response = SupabaseClient.httpClient.post("${SupabaseClient.SUPABASE_URL}/rest/v1/matches") {
                 header("apikey", SupabaseClient.SUPABASE_ANON_KEY)
-                header("Authorization", "Bearer $bearerToken")
+                header("Authorization", "Bearer $token")
                 header("Content-Type", "application/json")
                 header("Prefer", "resolution=merge-duplicates")
                 setBody(jsonBody)

@@ -394,8 +394,7 @@ function App() {
       return
     }
     if (section === 'scenarios') {
-      if (isPro) setToast('Cenários táticos ainda estão em desenvolvimento.')
-      else setProDialogFeature('Cenários táticos')
+      setToast('Cenários táticos em breve.')
       return
     }
     setProfileNameDraft(profileName)
@@ -595,24 +594,24 @@ function AppNavigation({ mode, current, onNavigate, isPro }: {
   onNavigate: (section: NavigationSection) => void
   isPro: boolean
 }) {
-  const sections: Array<{ id: NavigationSection; label: string; icon: typeof HomeIcon; locked?: boolean }> = [
+  const sections: Array<{ id: NavigationSection; label: string; icon: typeof HomeIcon; locked?: boolean; comingSoon?: boolean }> = [
     { id: 'matches', label: 'Partidas', icon: HomeIcon },
     { id: 'board', label: 'Prancheta', icon: BarChart3 },
-    { id: 'scenarios', label: 'Cenários', icon: Sparkles, locked: !isPro },
+    { id: 'scenarios', label: 'Cenários', icon: Sparkles, locked: !isPro, comingSoon: true },
     { id: 'profile', label: 'Perfil', icon: UserRound },
   ]
 
   return <nav className={`app-navigation ${mode}`} aria-label="Navegação principal">
-    {sections.map(({ id, label, icon: Icon, locked }) => <button
+    {sections.map(({ id, label, icon: Icon, locked, comingSoon }) => <button
       type="button"
       key={id}
-      className={`navigation-item ${current === id ? 'active' : ''} ${locked ? 'premium-item' : ''}`}
+      className={`navigation-item ${current === id ? 'active' : ''} ${locked ? 'premium-item' : ''} ${comingSoon ? 'coming-soon-item' : ''}`}
       aria-current={current === id ? 'page' : undefined}
-      aria-label={locked ? `${label}, recurso Pro` : label}
+      aria-label={comingSoon ? `${label}, em breve${locked ? ', recurso Pro' : ''}` : locked ? `${label}, recurso Pro` : label}
       onClick={() => onNavigate(id)}
     >
       <span className="navigation-icon"><Icon size={18} />{locked && <LockKeyhole className="navigation-lock" size={11} />}</span>
-      <span>{label}</span>
+      <span className="navigation-label">{label}{comingSoon && <span className="navigation-coming-soon">Em breve</span>}</span>
     </button>)}
   </nav>
 }
