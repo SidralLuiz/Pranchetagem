@@ -1,6 +1,6 @@
 export type Sport = 'football' | 'futsal' | 'basketball'
 export type MatchStatus = 'live' | 'finished'
-export type EventKind = 'goal' | 'yellow' | 'red' | 'foul' | 'penalty' | 'substitution'
+export type EventKind = 'goal' | 'yellow' | 'red' | 'foul' | 'penalty' | 'substitution' | 'note'
 
 export type Player = {
   id: string
@@ -18,6 +18,11 @@ export type BoardMark = {
   points: Array<{ x: number; y: number }>
 }
 
+export type BoardBall = {
+  x: number
+  y: number
+}
+
 export type Team = {
   id: string
   name: string
@@ -25,6 +30,20 @@ export type Team = {
   logo?: string
   formation: string
   players: Player[]
+}
+
+export type BoardState = {
+  id: string
+  sport: Sport
+  teams: [Team, Team]
+  marks: BoardMark[]
+  ball?: BoardBall
+}
+
+export type MatchClock = {
+  elapsedMs: number
+  runningSince?: string
+  period: number
 }
 
 export type MatchEvent = {
@@ -37,6 +56,7 @@ export type MatchEvent = {
   detail?: string
   createdAt: string
   minute: number
+  period?: number
 }
 
 export type Match = {
@@ -47,11 +67,47 @@ export type Match = {
   teams: [Team, Team]
   events: MatchEvent[]
   boardMarks?: BoardMark[]
+  clock?: MatchClock
+  postMatchNote?: string
   status: MatchStatus
   startedAt: string
   finishedAt?: string
   createdAt: string
   updatedAt: string
+}
+
+export type ScenarioPlayerState = {
+  teamIndex: 0 | 1
+  playerId: string
+  x: number
+  y: number
+  onField: boolean
+}
+
+export type ScenarioStep = {
+  id: string
+  players: ScenarioPlayerState[]
+  ball?: BoardBall
+  marks: BoardMark[]
+  label: string
+}
+
+export type Scenario = {
+  id: string
+  clientId: string
+  ownerId?: string
+  sport: Sport
+  title: string
+  presetKey?: string
+  tags: string[]
+  favorite?: boolean
+  teams: [Team, Team]
+  steps: ScenarioStep[]
+  stepIndex: number
+  createdAt: string
+  updatedAt: string
+  lastUsedAt?: string
+  deletedAt?: string
 }
 
 export const sportNames: Record<Sport, string> = {
@@ -73,6 +129,7 @@ export const eventLabels: Record<EventKind, string> = {
   foul: 'Falta',
   penalty: 'Pênalti',
   substitution: 'Substituição',
+  note: 'Nota tática',
 }
 
 export const eventSymbols: Record<EventKind, string> = {
@@ -82,6 +139,28 @@ export const eventSymbols: Record<EventKind, string> = {
   foul: '!',
   penalty: '◉',
   substitution: '↔',
+  note: '✎',
+}
+
+export function periodsForSport(sport: Sport): number {
+  return sport === 'basketball' ? 4 : 2
+}
+
+export function periodLabel(sport: Sport, period: number): string {
+  return sport === 'basketball' ? `${period}º período` : `${period}º tempo`
+}
+
+export function clockElapsedMs(match: Match, now = Date.now()): number {
+  if (!match.clock) return Math.max(0, now - new Date(match.startedAt).getTime())
+  const running = match.clock.runningSince ? Math.max(0, now - new Date(match.clock.runningSince).getTime()) : 0
+  return match.clock.elapsedMs + running
+}
+
+export function formatClock(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
 export function newId(): string {
@@ -116,4 +195,28 @@ export function createTeam(name: string, color: string, formation: string, sport
 
 export function scoreFor(match: Match, teamId: string): number {
   return match.events.filter((event) => event.kind === 'goal' && event.teamId === teamId).length
+}
+
+export function applyScenarioStepToTeams(teams: [Team, Team], step: ScenarioStep): [Team, Team] {
+  const stateByKey = new Map(step.players.map((state) => [`${state.teamIndex}:${state.playerId}`, state]))
+  return teams.map((team, teamIndex) => ({
+    ...team,
+    players: team.players.map((player) => {
+      const state = stateByKey.get(`${teamIndex}:${player.id}`)
+      if (!state) return player
+      return { ...player, x: state.x, y: state.y, starter: state.onField }
+    }),
+  })) as [Team, Team]
+}
+
+export function snapshotScenarioPlayers(teams: [Team, Team]): ScenarioPlayerState[] {
+  return teams.flatMap((team, teamIndex) =>
+    team.players.map((player) => ({
+      teamIndex: teamIndex as 0 | 1,
+      playerId: player.id,
+      x: player.x,
+      y: player.y,
+      onField: player.starter !== false,
+    })),
+  )
 }

@@ -1,13 +1,18 @@
 import Dexie, { type Table } from 'dexie'
-import type { Match, MatchEvent } from './model'
+import type { Match, MatchEvent, Scenario } from './model'
 
 class MatchDatabase extends Dexie {
   matches!: Table<Match, string>
+  scenarios!: Table<Scenario, string>
 }
 
 export const database = new MatchDatabase('pranchetagem-local')
 database.version(1).stores({ matches: 'id, status, updatedAt' })
 database.version(2).stores({ matches: 'id, status, updatedAt, ownerId' })
+database.version(3).stores({
+  matches: 'id, status, updatedAt, ownerId',
+  scenarios: 'id, ownerId, sport, updatedAt, deletedAt',
+})
 
 export const pendingEventKey = 'pranchetagem-pending-event'
 
@@ -21,6 +26,13 @@ export async function loadMatchesForUser(userId: string): Promise<Match[]> {
     const owned = await database.matches.where('ownerId').equals(userId).toArray()
     return owned.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
   })
+}
+
+export async function loadScenariosForUser(userId: string): Promise<Scenario[]> {
+  const owned = await database.scenarios.where('ownerId').equals(userId).toArray()
+  return owned
+    .filter((scenario) => !scenario.deletedAt)
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
 export async function recoverInterruptedEvent(userId: string): Promise<void> {
