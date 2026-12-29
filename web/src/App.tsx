@@ -20,6 +20,7 @@ import { joinMatchShare, type ShareStatus } from './sharing'
 import { supabase } from './supabase'
 import { LandingPage } from './LandingPage'
 import { BrandMark } from './BrandMark'
+import { OnboardingTour, hasCompletedOnboarding, markOnboardingCompleted } from './OnboardingTour'
 
 type View = 'home' | 'create' | 'match' | 'summary' | 'watch' | 'profile'
 type NavigationSection = 'matches' | 'board' | 'scenarios' | 'profile'
@@ -70,6 +71,12 @@ function App() {
   const [isPro, setIsPro] = useState(false)
   const [proStatusUserId, setProStatusUserId] = useState<string | null>(null)
   const [proDialogFeature, setProDialogFeature] = useState<string | null>(null)
+  const [showOnboarding, setShowOnboarding] = useState(false)
+  const [passwordChangeClearedFor, setPasswordChangeClearedFor] = useState<string | null>(null)
+  const mustChangePassword = Boolean(
+    session?.user.user_metadata?.must_change_password === true &&
+    passwordChangeClearedFor !== session.user.id,
+  )
   useEffect(() => {
     if (!supabase) {
       setAuthReady(true)
@@ -102,7 +109,7 @@ function App() {
 
   useEffect(() => {
     if (!authReady) return
-    if (!session || watchId) {
+    if (!session || watchId || mustChangePassword) {
       setLoading(false)
       return
     }
@@ -116,11 +123,19 @@ function App() {
       if (!active) return
       setMatches(stored)
       if (stored.length) {
+        markOnboardingCompleted(session.user.id)
+        setShowOnboarding(false)
         const latest = stored[0]
         setMatch(latest)
         setView(latest.status === 'finished' ? 'summary' : 'match')
       } else {
         setView('home')
+        if (!hasCompletedOnboarding(session.user.id)) {
+          setShowOnboarding(true)
+          track('onboarding_started')
+        } else {
+          setShowOnboarding(false)
+        }
       }
       setLoading(false)
     })().catch((error: unknown) => {
@@ -129,7 +144,7 @@ function App() {
       setLoading(false)
     })
     return () => { active = false }
-  }, [authReady, session?.user.id, watchId])
+  }, [authReady, session?.user.id, watchId, mustChangePassword])
 
   useEffect(() => {
     if (!session) {
@@ -265,6 +280,8 @@ function App() {
       updatedAt: now,
     }
     await database.matches.put(created)
+    markOnboardingCompleted(session.user.id)
+    setShowOnboarding(false)
     const count = Number(localStorage.getItem('pranchetagem-match-count') ?? '0') + 1
     localStorage.setItem('pranchetagem-match-count', String(count))
     track('match_created', { matchId: created.clientId, sport })
@@ -445,9 +462,30 @@ function App() {
     setProfileUsername('')
     setIsPro(false)
     setProStatusUserId(null)
+    setPasswordChangeClearedFor(null)
+    setShowOnboarding(false)
     setMatches([])
     setMatch(null)
     setView('home')
+  }
+
+  const completeOnboarding = () => {
+    if (session) markOnboardingCompleted(session.user.id)
+    setShowOnboarding(false)
+    track('onboarding_completed')
+  }
+
+  const skipOnboarding = () => {
+    if (session) markOnboardingCompleted(session.user.id)
+    setShowOnboarding(false)
+    track('onboarding_skipped')
+  }
+
+  const startMatchFromOnboarding = () => {
+    if (session) markOnboardingCompleted(session.user.id)
+    setShowOnboarding(false)
+    track('onboarding_completed', { action: 'create_match' })
+    newMatch()
   }
 
   const updatePlayerPosition = (teamId: string, playerId: string, x: number, y: number) => {
@@ -541,11 +579,17 @@ function App() {
     />
   }
   if (!watchId && !authReady) return <div className="boot-screen"><span className="boot-mark">P.</span><span>Verificando sua sessão</span></div>
-  if (!watchId && (!session || passwordRecovery)) {
+  if (!watchId && (!session || passwordRecovery || mustChangePassword)) {
     return <AuthScreen
       recoveryMode={passwordRecovery}
+      forcePasswordChange={Boolean(session && !passwordRecovery && mustChangePassword)}
       initialMode={authInitialMode}
       onRecoveryComplete={() => setPasswordRecovery(false)}
+      onPasswordChangeComplete={() => {
+        if (session) setPasswordChangeClearedFor(session.user.id)
+        track('first_login_password_changed')
+        setToast('Senha definitiva salva.')
+      }}
     />
   }
   if (loading || (!watchId && session && proStatusUserId !== session.user.id)) {
@@ -559,7 +603,7 @@ function App() {
       <header className="topbar">
         <button className="brand" onClick={() => setView('home')} aria-label="Início"><BrandMark /><span>PRANCHETAGEM</span></button>
         <AppNavigation mode="desktop" current={activeSection} onNavigate={navigate} isPro={isPro} />
-        <div className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite" aria-label={online ? 'Conectado' : 'Sem conexão'} title={online ? 'Conectado' : 'Sem conexão'}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Online' : 'Offline'}</span></div>
+        <div data-onboarding="connection" className={`connection ${online ? 'is-online' : 'is-offline'}`} aria-live="polite" aria-label={online ? 'Conectado' : 'Sem conexão'} title={online ? 'Conectado' : 'Sem conexão'}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}<span>{online ? 'Online' : 'Offline'}</span></div>
       </header>
 
       <main className="page-content">
@@ -583,6 +627,7 @@ function App() {
       {rosterImportOpen && match && <RosterImportDialog teams={match.teams} onClose={() => setRosterImportOpen(false)} onApply={applyRoster} />}
       {shareDialogOpen && <ShareDialog onClose={() => setShareDialogOpen(false)} />}
       {proDialogFeature && <UpgradeDialog feature={proDialogFeature} onClose={() => setProDialogFeature(null)} />}
+      {showOnboarding && view === 'home' && <OnboardingTour onComplete={completeOnboarding} onSkip={skipOnboarding} onStartMatch={startMatchFromOnboarding} />}
       {toast && <div className="toast" role="status"><Check size={17} />{toast}</div>}
     </div>
   )
@@ -601,7 +646,7 @@ function AppNavigation({ mode, current, onNavigate, isPro }: {
     { id: 'profile', label: 'Perfil', icon: UserRound },
   ]
 
-  return <nav className={`app-navigation ${mode}`} aria-label="Navegação principal">
+  return <nav className={`app-navigation ${mode}`} data-onboarding={mode === 'desktop' ? 'nav' : undefined} aria-label="Navegação principal">
     {sections.map(({ id, label, icon: Icon, locked, comingSoon }) => <button
       type="button"
       key={id}
@@ -712,7 +757,7 @@ function UpgradeDialog({ feature, onClose }: { feature: string; onClose: () => v
 
 function Home({ matches, onNew, onOpen }: { matches: Match[]; onNew: () => void; onOpen: (match: Match) => void }) {
   return <section className="home-view">
-    <div className="home-heading"><div><p className="eyebrow">PRANCHETA DE CAMPO <span>·</span> PARTIDAS</p><h1>O jogo começa<br /><em>aqui.</em></h1><p className="home-intro">Placar e eventos, mesmo sem conexão.</p></div><button className="primary-button new-match-button" onClick={onNew}><Plus size={19} />Nova partida</button></div>
+    <div className="home-heading"><div><p className="eyebrow">PRANCHETA DE CAMPO <span>·</span> PARTIDAS</p><h1>O jogo começa<br /><em>aqui.</em></h1><p className="home-intro">Placar e eventos, mesmo sem conexão.</p></div><button className="primary-button new-match-button" data-onboarding="new-match" onClick={onNew}><Plus size={19} />Nova partida</button></div>
     <div className="home-stats"><div><span className="stat-number">{matches.length.toString().padStart(2, '0')}</span><span>partidas registradas</span></div><span className="home-rule" /><div><span className="stat-caption"><Shield size={16} /> Offline primeiro</span><span>Futebol · futsal · basquete</span></div></div>
     <section className="match-list-section"><div className="section-heading"><h2>Últimas partidas</h2><span>{matches.length}</span></div>
       {matches.length === 0 ? <div className="empty-state"><div className="empty-pitch"><span>+</span></div><p>Nenhuma partida registrada.</p><button className="text-button" onClick={onNew}>Começar uma partida <ArrowRight size={16} /></button></div> : <div className="saved-matches">{matches.slice(0, 8).map((item) => <button className="saved-match" key={item.id} onClick={() => onOpen(item)}><span className={`status-dot ${item.status}`} /><span className="saved-match-info"><strong>{item.teams[0].name} <span>×</span> {item.teams[1].name}</strong><small>{sportNames[item.sport]} · {new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(new Date(item.createdAt))}</small></span><span className="saved-score">{scoreFor(item, item.teams[0].id)}–{scoreFor(item, item.teams[1].id)}</span><span className="saved-status">{item.status === 'live' ? 'Ao vivo' : 'Encerrada'}</span><ArrowRight size={17} /></button>)}</div>}

@@ -327,7 +327,7 @@ async function createAccount(
       email: bootstrapEmail,
       password,
       email_confirm: true,
-      user_metadata: { display_name: displayName, username },
+      user_metadata: { display_name: displayName, username, must_change_password: false },
     }),
   })
   if (!created.ok) {
